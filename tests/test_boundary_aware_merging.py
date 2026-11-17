@@ -130,6 +130,15 @@ class PlanTests(unittest.TestCase):
         sizes = plan.sizes.gather(1, plan.group)
         self.assertTrue(torch.all(sizes[:, protected] == 1))
 
+    def test_region_labels_keep_groups_pure(self) -> None:
+        region = torch.zeros(3, 225, dtype=torch.long)
+        region[:, :105] = 1  # top 7 rows are one region, the rest another
+        plan = plan_merge(self.tokens, 150, region=region, region_penalty=10.0)
+        for sample in range(3):
+            for group in range(150):
+                labels = region[sample, plan.group[sample] == group]
+                self.assertTrue(torch.all(labels == labels[0]))
+
     def test_merge_unmerge(self) -> None:
         plan = plan_merge(self.tokens, 225)
         self.assertTrue(torch.equal(unmerge(merge(self.tokens, plan), plan), self.tokens))

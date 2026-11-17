@@ -12,8 +12,9 @@ Variant names (``--variants``):
     lowres_<size>                 whole image resized to <size>x<size> (Workstream 3 baseline)
     balm_k<K>[_<ablation>...]     boundary-aware local merging (ours), K patch tokens kept after
                                   block 0, with the learned tumor prior (--prior). Ablations:
-                                  noprior, global, persistent, noprop, L1 (one level), b2 (merge
-                                  after block 2, needs a block-2 prior or noprior)
+                                  noprior, global, persistent, noprop, L1 (one level), nohead
+                                  (allow merges across the head boundary), b2 (merge after
+                                  block 2, needs a block-2 prior or noprior)
 
 ``keep`` is the retained fraction of the 225 patch tokens (Workstream 2's
 ``merge_ratio`` argument); ``VariantSpec.merge_ratio`` stores the merged
@@ -40,6 +41,7 @@ from _ws4_paths import INSPECTION_CONFIG, MODEL_CONFIG, add_data_args, require
 from cap6411_atm.benchmark import ReducedResolutionSegmenter
 from cap6411_atm.evaluation import (
     DEFAULT_RULES,
+    POSTPROCESSING_ABLATION,
     VariantSpec,
     build_eval_loader,
     build_provenance,
@@ -72,11 +74,14 @@ PRESETS = {
 _MERGE = re.compile(r"(uniform|adaptive)_k([0-9.]+)_b([0-9]+)")
 _LOWRES = re.compile(r"lowres_([0-9]+)")
 _BALM = re.compile(r"balm_k([0-9]+)((?:_[A-Za-z0-9]+)*)")
-_BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2"}
+_BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2", "nohead"}
 
 
-def parse_variant(name: str) -> VariantSpec:
-    rules = dict(DEFAULT_RULES)
+CLEANUP_RULES = {**DEFAULT_RULES, "nested_cc50": POSTPROCESSING_ABLATION["nested_cc50"]}
+
+
+def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
+    rules = dict(CLEANUP_RULES if cleanup else DEFAULT_RULES)
     if name == "baseline":
         return VariantSpec(name, method="baseline", merge_ratio=0.0, rules=rules)
     match = _MERGE.fullmatch(name)
@@ -139,6 +144,7 @@ def make_builder(model: BraTSDINOv3Segmenter, priors: dict[int, TokenPrior] | No
                 model, spec.params["keep"], merge_after_block=block, prior=prior,
                 locality="global" not in flags, mode="persistent" if "persistent" in flags else "unmerge",
                 proportional_attention="noprop" not in flags, levels=1 if "L1" in flags else 3,
+                head_aware="nohead" not in flags,
             ).eval()
         if spec.method == "lowres":
             return ReducedResolutionSegmenter(model, spec.params["size"]).eval()
@@ -156,13 +162,15 @@ def main() -> None:
     parser.add_argument("--patients", type=int, default=None, help="first N validation patients (smoke test)")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--prior", type=Path, nargs="*", default=[], help="BALM token prior(s) (balm_train_prior.py)")
+    parser.add_argument("--cleanup", action="store_true",
+                        help="also score the A1 clean-up rule (nesting + remove components < 50 voxels)")
     args = parser.parse_args()
     require(args, "archive", "manifest", "artifact", "dinov3_repo", "dinov3_checkpoint")
 
     names = list(dict.fromkeys([*args.variants, *(v for p in args.preset for v in PRESETS[p])]))
     if not names:
         raise SystemExit("give --variants and/or --preset")
-    variants = [parse_variant(name) for name in names]
+    variants = [parse_variant(name, cleanup=args.cleanup) for name in names]
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     config = DINOv3SegmentationConfig.from_json(MODEL_CONFIG)

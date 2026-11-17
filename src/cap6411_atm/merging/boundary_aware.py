@@ -136,6 +136,8 @@ def plan_merge(
     edge_weight: float = 0.0,
     locality: bool = True,
     levels: int = 3,
+    region: Tensor | None = None,
+    region_penalty: float = 4.0,
 ) -> MergePlan:
     """Choose which tokens merge, keeping exactly ``keep`` tokens per image.
 
@@ -144,6 +146,10 @@ def plan_merge(
     probability that the token touches tumor), minus ``edge_weight`` times its
     edge strength. The ``N - keep`` highest-scoring candidates merge.
     ``locality=False`` allows any coarser-lattice target (global matching).
+    ``region`` ([B,N] integer labels, e.g. inside vs outside the head) subtracts
+    ``region_penalty`` from the similarity of any candidate/target pair with
+    different labels, so groups do not straddle region boundaries unless the
+    budget forces it.
     """
 
     batch, count, _ = tokens.shape
@@ -163,6 +169,9 @@ def plan_merge(
         if locality:
             valid = targets >= 0
             sim = (cand_unit.unsqueeze(2) * unit[:, targets.clamp(min=0)]).sum(-1)  # [B,C,4]
+            if region is not None:
+                crosses = region[:, positions].unsqueeze(2) != region[:, targets.clamp(min=0)]
+                sim = sim - region_penalty * crosses.float()
             sim = sim.masked_fill(~valid, float("-inf"))
             best, slot = sim.max(dim=-1)
             match = targets.clamp(min=0)[torch.arange(n_candidates, device=device), slot]
@@ -172,6 +181,9 @@ def plan_merge(
             two_s = (2 * strides).unsqueeze(1)
             allowed = ((rows.unsqueeze(0) % two_s) == 0) & ((cols.unsqueeze(0) % two_s) == 0)  # [C,N]
             sim = cand_unit @ unit.transpose(1, 2)
+            if region is not None:
+                crosses = region[:, positions].unsqueeze(2) != region.unsqueeze(1)
+                sim = sim - region_penalty * crosses.float()
             sim = sim.masked_fill(~allowed, float("-inf"))
             best, match = sim.max(dim=-1)
         score = best
@@ -294,6 +306,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
         edge_weight: float = 0.0,
         locality: bool = True,
         levels: int = 3,
+        head_aware: bool = True,
         mode: str = "unmerge",
         proportional_attention: bool = True,
     ) -> None:
@@ -313,6 +326,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
         self.edge_weight = float(edge_weight)
         self.locality = bool(locality)
         self.levels = int(levels)
+        self.head_aware = bool(head_aware)
         self.mode = mode
         self.proportional_attention = bool(proportional_attention)
         self.last_plan: MergePlan | None = None
@@ -335,6 +349,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
             "edge_weight": self.edge_weight,
             "locality": self.locality,
             "levels": self.levels,
+            "head_aware": self.head_aware,
             "mode": self.mode,
             "proportional_attention": self.proportional_attention,
         }
@@ -344,6 +359,11 @@ class BoundaryAwareMergingSegmenter(nn.Module):
         backbone = model.encoder.backbone
         config = model.config
         adapted = model.adapter(images)
+        head = None
+        if self.head_aware:
+            # Skull-stripped MRI: a token is outside the head when its whole input patch is zero.
+            inside = (images.abs().sum(1, keepdim=True) > 0).float()
+            head = F.max_pool2d(inside, config.patch_size).flatten(1).long()
         x, grid = backbone.prepare_tokens_with_masks(adapted)
         grid = tuple(grid)
         prefix = 1 + int(backbone.n_storage_tokens)
@@ -366,7 +386,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
                         prior = self.prior(backbone.norm(patch_tokens))
                     self.last_prior = prior
                     plan = plan_merge(
-                        patch_tokens, self.keep, grid_size=grid, prior=prior,
+                        patch_tokens, self.keep, grid_size=grid, prior=prior, region=head,
                         prior_weight=self.prior_weight, edge_weight=self.edge_weight,
                         locality=self.locality, levels=self.levels,
                     )
