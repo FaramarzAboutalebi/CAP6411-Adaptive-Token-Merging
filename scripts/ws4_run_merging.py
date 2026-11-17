@@ -10,6 +10,10 @@ Variant names (``--variants``):
     uniform_k<keep>_b<block>      fixed spatial blocks, ~keep x 225 patch tokens after block <block>
     adaptive_k<keep>_b<block>     content-adaptive clustering, round(keep x 225) tokens after block <block>
     lowres_<size>                 whole image resized to <size>x<size> (Workstream 3 baseline)
+    balm_k<K>[_<ablation>...]     boundary-aware local merging (ours), K patch tokens kept after
+                                  block 0, with the learned tumor prior (--prior). Ablations:
+                                  noprior, global, persistent, noprop, L1 (one level), b2 (merge
+                                  after block 2, needs a block-2 prior or noprior)
 
 ``keep`` is the retained fraction of the 225 patch tokens (Workstream 2's
 ``merge_ratio`` argument); ``VariantSpec.merge_ratio`` stores the merged
@@ -42,6 +46,7 @@ from cap6411_atm.evaluation import (
     global_dice,
     run_ablation,
 )
+from cap6411_atm.merging.boundary_aware import BoundaryAwareMergingSegmenter, TokenPrior
 from cap6411_atm.models import (
     BraTSDINOv3Segmenter,
     DINOv3SegmentationConfig,
@@ -57,10 +62,17 @@ PRESETS = {
     "a5": ["lowres_208", "lowres_176", "lowres_144", "lowres_128", "lowres_112"],
     # A6: where to merge (adaptive, keep 0.5).
     "a6": [f"adaptive_k0.50_b{block}" for block in (0, 5, 8)],
+    # Ours: BALM budget sweep (token counts match the reduced-resolution grid where possible).
+    "balm": [f"balm_k{k}" for k in (169, 144, 121, 100, 81, 64, 49, 36, 25, 16)],
+    # Ours: ablations at 49 tokens.
+    "balm_ablation": [f"balm_k49_{flag}" for flag in ("noprior", "global", "persistent", "noprop")]
+    + ["balm_k64_L1_noprior", "balm_k64_noprior"],
 }
 
 _MERGE = re.compile(r"(uniform|adaptive)_k([0-9.]+)_b([0-9]+)")
 _LOWRES = re.compile(r"lowres_([0-9]+)")
+_BALM = re.compile(r"balm_k([0-9]+)((?:_[A-Za-z0-9]+)*)")
+_BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2"}
 
 
 def parse_variant(name: str) -> VariantSpec:
@@ -84,10 +96,21 @@ def parse_variant(name: str) -> VariantSpec:
             name, method="lowres", merge_ratio=round(1 - tokens / 225, 4),
             params={"size": size, "tokens": tokens}, rules=rules,
         )
+    match = _BALM.fullmatch(name)
+    if match:
+        keep = int(match.group(1))
+        flags = [flag for flag in match.group(2).split("_") if flag]
+        unknown = set(flags) - _BALM_FLAGS
+        if unknown:
+            raise ValueError(f"{name}: unknown BALM options {sorted(unknown)}")
+        return VariantSpec(
+            name, method="balm", merge_ratio=round(1 - keep / 225, 4),
+            params={"keep": keep, "flags": sorted(flags)}, rules=rules,
+        )
     raise ValueError(f"unknown variant {name!r}")
 
 
-def make_builder(model: BraTSDINOv3Segmenter):
+def make_builder(model: BraTSDINOv3Segmenter, priors: dict[int, TokenPrior] | None = None):
     """Variants share one model; the encoder's merge settings are switched per variant."""
 
     encoder = model.encoder
@@ -104,6 +127,19 @@ def make_builder(model: BraTSDINOv3Segmenter):
             configure(spec.method, spec.params["keep"], spec.params["merge_after_block"])
             return model
         configure(None)
+        if spec.method == "balm":
+            flags = set(spec.params["flags"])
+            block = 2 if "b2" in flags else 0
+            prior = None
+            if "noprior" not in flags:
+                if not priors or block not in priors:
+                    raise SystemExit(f"{spec.name}: needs --prior trained after block {block} (or add _noprior)")
+                prior = priors[block]
+            return BoundaryAwareMergingSegmenter(
+                model, spec.params["keep"], merge_after_block=block, prior=prior,
+                locality="global" not in flags, mode="persistent" if "persistent" in flags else "unmerge",
+                proportional_attention="noprop" not in flags, levels=1 if "L1" in flags else 3,
+            ).eval()
         if spec.method == "lowres":
             return ReducedResolutionSegmenter(model, spec.params["size"]).eval()
         return model
@@ -119,6 +155,7 @@ def main() -> None:
     parser.add_argument("--preset", nargs="*", default=[], choices=sorted(PRESETS), help="named variant groups")
     parser.add_argument("--patients", type=int, default=None, help="first N validation patients (smoke test)")
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--prior", type=Path, nargs="*", default=[], help="BALM token prior(s) (balm_train_prior.py)")
     args = parser.parse_args()
     require(args, "archive", "manifest", "artifact", "dinov3_repo", "dinov3_checkpoint")
 
@@ -132,6 +169,10 @@ def main() -> None:
     model = build_pretrained_brats_dinov3(args.dinov3_repo, args.dinov3_checkpoint, config)
     load_adapter_decoder_artifact(model, args.artifact)
     model = model.to(device).eval()
+    priors = {}
+    for path in args.prior:
+        prior = TokenPrior.load(path).to(device)
+        priors[prior.merge_after_block] = prior
 
     import json
 
@@ -140,13 +181,15 @@ def main() -> None:
     run_dir = args.out / ("validation187" if patients is None else f"first{len(patients)}")
     loader = build_eval_loader(args.archive, args.manifest, INSPECTION_CONFIG, split="validation",
                                patients=patients, batch_size=args.batch_size, cache_dir=args.cache_dir)
+    checkpoint = {"dinov3": args.dinov3_checkpoint, "adapter_decoder": args.artifact}
+    checkpoint.update({f"balm_prior_{index}": path for index, path in enumerate(args.prior)})
     provenance = build_provenance(
-        checkpoint={"dinov3": args.dinov3_checkpoint, "adapter_decoder": args.artifact},
+        checkpoint=checkpoint,
         dataset=args.archive, manifest=args.manifest, inspection_config=INSPECTION_CONFIG,
         model_config=MODEL_CONFIG.name,
     )
     started = time.perf_counter()
-    frame = run_ablation(variants, make_builder(model), loader, run_dir, provenance=provenance,
+    frame = run_ablation(variants, make_builder(model, priors), loader, run_dir, provenance=provenance,
                          device=device, progress=True)
     print(f"done in {time.perf_counter() - started:.0f}s -> {run_dir}")
     print(global_dice(frame).round(4).to_string())
