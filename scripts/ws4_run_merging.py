@@ -1,0 +1,156 @@
+"""A3-A6: evaluate token-merging and reduced-resolution variants on the validation split.
+
+Every variant shares one frozen DINOv3 backbone and the Workstream 1 adapter/decoder,
+the same 187 validation patients, threshold 0.5 and metrics as the baseline
+(``ws4_run_baseline.py``), so all comparisons are paired per patient.
+
+Variant names (``--variants``):
+
+    baseline                      unchanged model
+    uniform_k<keep>_b<block>      fixed spatial blocks, ~keep x 225 patch tokens after block <block>
+    adaptive_k<keep>_b<block>     content-adaptive clustering, round(keep x 225) tokens after block <block>
+    lowres_<size>                 whole image resized to <size>x<size> (Workstream 3 baseline)
+
+``keep`` is the retained fraction of the 225 patch tokens (Workstream 2's
+``merge_ratio`` argument); ``VariantSpec.merge_ratio`` stores the merged
+fraction ``1 - keep`` for plots. Uniform merging uses rectangular blocks, so its
+achieved token count can differ from the request; it is recorded per variant.
+
+Examples::
+
+    python scripts/ws4_run_merging.py --out RESULTS --patients 2 --variants baseline adaptive_k0.50_b2
+    python scripts/ws4_run_merging.py --out RESULTS --preset a3
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import time
+from pathlib import Path
+
+import torch
+
+from _ws4_paths import INSPECTION_CONFIG, MODEL_CONFIG, add_data_args, require
+
+from cap6411_atm.benchmark import ReducedResolutionSegmenter
+from cap6411_atm.evaluation import (
+    DEFAULT_RULES,
+    VariantSpec,
+    build_eval_loader,
+    build_provenance,
+    global_dice,
+    run_ablation,
+)
+from cap6411_atm.models import (
+    BraTSDINOv3Segmenter,
+    DINOv3SegmentationConfig,
+    build_pretrained_brats_dinov3,
+    load_adapter_decoder_artifact,
+)
+
+PRESETS = {
+    # A3/A4: merge ratio sweep, uniform vs adaptive, merging after block 2 (the default).
+    "a3": ["baseline"]
+    + [f"{method}_k{keep:.2f}_b2" for method in ("uniform", "adaptive") for keep in (0.75, 0.5, 0.33, 0.25)],
+    # A5: reduced-resolution baseline at matching token counts.
+    "a5": ["lowres_208", "lowres_176", "lowres_144", "lowres_128", "lowres_112"],
+    # A6: where to merge (adaptive, keep 0.5).
+    "a6": [f"adaptive_k0.50_b{block}" for block in (0, 5, 8)],
+}
+
+_MERGE = re.compile(r"(uniform|adaptive)_k([0-9.]+)_b([0-9]+)")
+_LOWRES = re.compile(r"lowres_([0-9]+)")
+
+
+def parse_variant(name: str) -> VariantSpec:
+    rules = dict(DEFAULT_RULES)
+    if name == "baseline":
+        return VariantSpec(name, method="baseline", merge_ratio=0.0, rules=rules)
+    match = _MERGE.fullmatch(name)
+    if match:
+        method, keep, block = match.group(1), float(match.group(2)), int(match.group(3))
+        if not 0 < keep < 1:
+            raise ValueError(f"{name}: keep must lie in (0, 1)")
+        return VariantSpec(
+            name, method=method, merge_ratio=round(1 - keep, 4),
+            params={"keep": keep, "merge_after_block": block}, rules=rules,
+        )
+    match = _LOWRES.fullmatch(name)
+    if match:
+        size = int(match.group(1))
+        tokens = (size // 16) ** 2
+        return VariantSpec(
+            name, method="lowres", merge_ratio=round(1 - tokens / 225, 4),
+            params={"size": size, "tokens": tokens}, rules=rules,
+        )
+    raise ValueError(f"unknown variant {name!r}")
+
+
+def make_builder(model: BraTSDINOv3Segmenter):
+    """Variants share one model; the encoder's merge settings are switched per variant."""
+
+    encoder = model.encoder
+
+    def configure(method, keep=0.5, block=2):
+        encoder.merge_method = method
+        encoder.merge_ratio = keep
+        encoder.merge_after_block = block
+        if method is not None:
+            encoder._validate_blockwise_merge_contract()
+
+    def build(spec: VariantSpec):
+        if spec.method in ("uniform", "adaptive"):
+            configure(spec.method, spec.params["keep"], spec.params["merge_after_block"])
+            return model
+        configure(None)
+        if spec.method == "lowres":
+            return ReducedResolutionSegmenter(model, spec.params["size"]).eval()
+        return model
+
+    return build
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_data_args(parser)
+    parser.add_argument("--out", type=Path, required=True, help="output directory (private storage)")
+    parser.add_argument("--variants", nargs="*", default=[], help="variant names (see module docstring)")
+    parser.add_argument("--preset", nargs="*", default=[], choices=sorted(PRESETS), help="named variant groups")
+    parser.add_argument("--patients", type=int, default=None, help="first N validation patients (smoke test)")
+    parser.add_argument("--batch-size", type=int, default=32)
+    args = parser.parse_args()
+    require(args, "archive", "manifest", "artifact", "dinov3_repo", "dinov3_checkpoint")
+
+    names = list(dict.fromkeys([*args.variants, *(v for p in args.preset for v in PRESETS[p])]))
+    if not names:
+        raise SystemExit("give --variants and/or --preset")
+    variants = [parse_variant(name) for name in names]
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    config = DINOv3SegmentationConfig.from_json(MODEL_CONFIG)
+    model = build_pretrained_brats_dinov3(args.dinov3_repo, args.dinov3_checkpoint, config)
+    load_adapter_decoder_artifact(model, args.artifact)
+    model = model.to(device).eval()
+
+    import json
+
+    validation = sorted(json.loads(args.manifest.read_text())["splits"]["validation"])
+    patients = validation[: args.patients] if args.patients else None
+    run_dir = args.out / ("validation187" if patients is None else f"first{len(patients)}")
+    loader = build_eval_loader(args.archive, args.manifest, INSPECTION_CONFIG, split="validation",
+                               patients=patients, batch_size=args.batch_size, cache_dir=args.cache_dir)
+    provenance = build_provenance(
+        checkpoint={"dinov3": args.dinov3_checkpoint, "adapter_decoder": args.artifact},
+        dataset=args.archive, manifest=args.manifest, inspection_config=INSPECTION_CONFIG,
+        model_config=MODEL_CONFIG.name,
+    )
+    started = time.perf_counter()
+    frame = run_ablation(variants, make_builder(model), loader, run_dir, provenance=provenance,
+                         device=device, progress=True)
+    print(f"done in {time.perf_counter() - started:.0f}s -> {run_dir}")
+    print(global_dice(frame).round(4).to_string())
+
+
+if __name__ == "__main__":
+    main()
