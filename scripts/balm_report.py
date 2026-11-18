@@ -37,6 +37,7 @@ FAMILY_STYLE = {
     "uniform": ("Uniform merging (fixed blocks)", "#56B4E9", "^"),
     "adaptive": ("Global similarity clustering", "#CC79A7", "v"),
     "balm": ("BALM (ours)", "#009E73", "o"),
+    "balm_persistent": ("BALM, tokens kept merged (ours, faster)", "#0072B2", "D"),
 }
 
 
@@ -57,12 +58,18 @@ def tokens_of(variant: str) -> int:
         return (int(variant.split("_")[1]) // 16) ** 2
     if variant.startswith("balm_k"):
         return int(variant.split("_")[1][1:])
-    return np.nan  # uniform / adaptive: achieved count recorded separately
+    achieved = {"uniform_k0.50_b2": 120, "uniform_k0.33_b2": 75, "uniform_k0.25_b2": 60}
+    return achieved.get(variant, np.nan)  # global clustering: data-dependent count
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run_dir", type=Path)
+    parser.add_argument("--extra-run-dir", type=Path, nargs="*", default=[],
+                        help="further result folders (e.g. Workstream 2 baselines) from the same data")
+    parser.add_argument("--extra-variants", nargs="*", default=None,
+                        help="only these variants from --extra-run-dir (default: all)")
+    parser.add_argument("--rule", default="raw", help="decision rule to report (raw or nested_cc50)")
     parser.add_argument("latency_csv", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=32, help="batch size used for the matched-latency axis")
@@ -70,10 +77,21 @@ def main() -> None:
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
 
-    frame = collect_results(args.run_dir)
-    raw = frame[frame["rule"] == "raw"].copy()
+    frames = [collect_results(args.run_dir)] + [collect_results(d, args.extra_variants) for d in args.extra_run_dir]
+    frame = pd.concat(frames, ignore_index=True)
+    frame = frame.drop_duplicates(["variant", "rule", "patient_id", "region"], keep="first")
+    raw = frame[frame["rule"] == args.rule].copy()
+    raw["method"] = raw["variant"]  # one rule per report, so the variant names the method
     variants = list(dict.fromkeys(raw["variant"]))
+    latency_names = set(pd.read_csv(args.latency_csv)["variant"])
+    missing = sorted(set(variants) - latency_names)
+    if missing:
+        print("no latency measured for", missing, "- they are left out of latency-based outputs")
     families = raw.drop_duplicates("variant").set_index("variant")["family"].to_dict()
+    for name in families:
+        if name.startswith("balm_k") and name.endswith("_persistent") and name.count("_") == 2:
+            families[name] = "balm_persistent"
+    raw["family"] = raw["variant"].map(families)
 
     latency = pd.read_csv(args.latency_csv)
     lat = latency.groupby(["variant", "batch_size"])["latency_median_ms"].median().unstack("batch_size")
@@ -108,18 +126,19 @@ def main() -> None:
         sub = table[(table["family"] == family)]
         if family == "balm":
             sub = sub.loc[[v for v in sub.index if v.count("_") == 1]]  # main sweep only, no ablations
+        sub = sub[np.isfinite(sub[col])]
         if sub.empty:
             continue
         sub = sub.sort_values(col)
         ax.plot(sub[col], sub["dice_macro"], marker=marker, color=color, label=label,
                 lw=2 if family == "balm" else 1.4, ms=9 if family == "baseline" else 6, ls="-" if len(sub) > 1 else "none")
         for name, row in sub.iterrows():
-            if family in ("balm", "lowres") and np.isfinite(row["tokens"]):
+            if family in ("balm", "balm_persistent", "lowres") and np.isfinite(row["tokens"]):
                 ax.annotate(f"{int(row['tokens'])}", (row[col], row["dice_macro"]), textcoords="offset points",
                             xytext=(4, -10 if family == "lowres" else 5), fontsize=8, color=color)
     ax.set_xlabel(f"Measured latency, ms per batch of {args.batch_size} slices (lower is better)")
     ax.set_ylabel("Validation Macro Dice (WT/TC/ET)")
-    ax.set_title("Quality vs measured latency (187 validation patients; labels = encoder tokens)")
+    ax.set_title(f"Quality vs measured latency (187 validation patients, rule: {args.rule}; labels = tokens)")
     ax.grid(alpha=0.3)
     ax.legend(frameon=False, loc="lower right")
     fig.tight_layout()
@@ -128,13 +147,17 @@ def main() -> None:
     plt.close(fig)
 
     # ---- Matched latency: BALM interpolated at each reduced-resolution latency ----
-    balm = table[(table["family"] == "balm")].loc[[v for v in table.index if v.startswith("balm_k") and v.count("_") == 1]]
-    balm = balm.sort_values(col)
+    sweep = [v for v in table.index if v.startswith("balm_k") and (v.count("_") == 1 or
+             (v.count("_") == 2 and v.endswith("_persistent")))]
+    balm = table.loc[sweep]
+    balm = balm[np.isfinite(balm[col])].sort_values(col)
+    # Pareto front (best Dice at or below each latency) for interpolation.
+    front = balm[balm["dice_macro"] >= balm["dice_macro"].cummax()]
     matched = []
     for name, row in table[table["family"] == "lowres"].iterrows():
         x = row[col]
         if balm[col].min() <= x <= balm[col].max():
-            interp = float(np.interp(x, balm[col], balm["dice_macro"]))
+            interp = float(np.interp(x, front[col], front["dice_macro"]))
         else:
             interp = np.nan
         # Closest BALM variant that is no slower than this lowres point.
