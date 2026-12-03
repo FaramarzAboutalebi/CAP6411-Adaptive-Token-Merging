@@ -7,8 +7,9 @@ the same 187 validation patients, threshold 0.5 and metrics as the baseline
 Variant names (``--variants``):
 
     baseline                      unchanged model
-    uniform_k<keep>_b<block>      fixed spatial blocks, ~keep x 225 patch tokens after block <block>
-    adaptive_k<keep>_b<block>     content-adaptive clustering, round(keep x 225) tokens after block <block>
+    uniform_t<N>_b<block>         uniform 2D tiles, exactly N of 225 patch tokens after block <block>
+    adaptive_t<N>_b<block>        WS2 global similarity clustering, N tokens after block <block>
+                                  (k<fraction> instead of t<N> gives the retained fraction)
     lowres_<size>                 whole image resized to <size>x<size> (Workstream 3 baseline)
     balm_k<K>[_<ablation>...]     boundary-aware local merging (ours), K patch tokens kept after
                                   block 0, with the learned tumor prior (--prior). Ablations:
@@ -16,10 +17,8 @@ Variant names (``--variants``):
                                   (allow merges across the head boundary), b2 (merge after
                                   block 2, needs a block-2 prior or noprior)
 
-``keep`` is the retained fraction of the 225 patch tokens (Workstream 2's
-``merge_ratio`` argument); ``VariantSpec.merge_ratio`` stores the merged
-fraction ``1 - keep`` for plots. Uniform merging uses rectangular blocks, so its
-achieved token count can differ from the request; it is recorded per variant.
+Every variant records ``VariantSpec.retention_ratio`` = retained patch tokens / 225
+(the repository convention since the WS2-WS4 integration; 1.0 = no merging).
 
 Examples::
 
@@ -59,7 +58,15 @@ from cap6411_atm.models import (
 PRESETS = {
     # A3/A4: merge ratio sweep, uniform vs adaptive, merging after block 2 (the default).
     "a3": ["baseline"]
-    + [f"{method}_k{keep:.2f}_b2" for method in ("uniform", "adaptive") for keep in (0.75, 0.5, 0.33, 0.25)],
+    + [f"{method}_t{tokens}_b2" for method in ("uniform", "adaptive") for tokens in (169, 112, 74, 56)],
+    # Final comparison: uniform tiles at BALM's token budgets and merge block (block 0).
+    "uniform_b0": [f"uniform_t{tokens}_b0" for tokens in (169, 144, 121, 100, 81, 64, 49)],
+    # Workstream 2's global clustering at a few budgets (slow: CPU-side clustering).
+    "adaptive_ws2": ["adaptive_t121_b0", "adaptive_t64_b0", "adaptive_t112_b2"],
+    # Reduced-resolution baseline at BALM's token budgets.
+    "lowres": ["lowres_208", "lowres_192", "lowres_176", "lowres_160", "lowres_144", "lowres_128", "lowres_112"],
+    # Ours, fast mode (tokens kept merged after block 0).
+    "balm_persistent": [f"balm_k{k}_persistent" for k in (169, 144, 121, 100, 81, 64, 49, 36, 25)],
     # A5: reduced-resolution baseline at matching token counts.
     "a5": ["lowres_208", "lowres_176", "lowres_144", "lowres_128", "lowres_112"],
     # A6: where to merge (adaptive, keep 0.5).
@@ -71,7 +78,7 @@ PRESETS = {
     + ["balm_k64_L1_noprior", "balm_k64_noprior"],
 }
 
-_MERGE = re.compile(r"(uniform|adaptive)_k([0-9.]+)_b([0-9]+)")
+_MERGE = re.compile(r"(uniform|adaptive)_(k[0-9.]+|t[0-9]+)_b([0-9]+)")
 _LOWRES = re.compile(r"lowres_([0-9]+)")
 _BALM = re.compile(r"balm_k([0-9]+)((?:_[A-Za-z0-9]+)*)")
 _BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2", "nohead"}
@@ -83,14 +90,16 @@ CLEANUP_RULES = {**DEFAULT_RULES, "nested_cc50": POSTPROCESSING_ABLATION["nested
 def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
     rules = dict(CLEANUP_RULES if cleanup else DEFAULT_RULES)
     if name == "baseline":
-        return VariantSpec(name, method="baseline", merge_ratio=0.0, rules=rules)
+        return VariantSpec(name, method="baseline", rules=rules)
     match = _MERGE.fullmatch(name)
     if match:
-        method, keep, block = match.group(1), float(match.group(2)), int(match.group(3))
+        method, budget, block = match.group(1), match.group(2), int(match.group(3))
+        # k<fraction> = retained fraction; t<count> = retained token count (of 225).
+        keep = float(budget[1:]) if budget[0] == "k" else int(budget[1:]) / 225
         if not 0 < keep < 1:
-            raise ValueError(f"{name}: keep must lie in (0, 1)")
+            raise ValueError(f"{name}: retained fraction must lie in (0, 1)")
         return VariantSpec(
-            name, method=method, merge_ratio=round(1 - keep, 4),
+            name, method=method, retention_ratio=round(keep, 6),
             params={"keep": keep, "merge_after_block": block}, rules=rules,
         )
     match = _LOWRES.fullmatch(name)
@@ -98,7 +107,7 @@ def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
         size = int(match.group(1))
         tokens = (size // 16) ** 2
         return VariantSpec(
-            name, method="lowres", merge_ratio=round(1 - tokens / 225, 4),
+            name, method="lowres", retention_ratio=round(tokens / 225, 6),
             params={"size": size, "tokens": tokens}, rules=rules,
         )
     match = _BALM.fullmatch(name)
@@ -109,7 +118,7 @@ def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
         if unknown:
             raise ValueError(f"{name}: unknown BALM options {sorted(unknown)}")
         return VariantSpec(
-            name, method="balm", merge_ratio=round(1 - keep / 225, 4),
+            name, method="balm", retention_ratio=round(keep / 225, 6),
             params={"keep": keep, "flags": sorted(flags)}, rules=rules,
         )
     raise ValueError(f"unknown variant {name!r}")
@@ -122,7 +131,8 @@ def make_builder(model: BraTSDINOv3Segmenter, priors: dict[int, TokenPrior] | No
 
     def configure(method, keep=0.5, block=2):
         encoder.merge_method = method
-        encoder.merge_ratio = keep
+        encoder.retention_ratio = keep  # retained fraction (WS2 convention)
+        encoder.merge_ratio = keep  # compatibility alias
         encoder.merge_after_block = block
         if method is not None:
             encoder._validate_blockwise_merge_contract()

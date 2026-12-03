@@ -146,14 +146,43 @@ def _build_group_map(
     ).reshape(-1)
 
 
+def _balanced_splits(length: int, parts: int) -> list[int]:
+    """Sizes of ``parts`` contiguous, near-equal segments covering ``length`` cells."""
+    base, extra = divmod(length, parts)
+    return [base + (1 if index < extra else 0) for index in range(parts)]
+
+
 def _build_uniform_budget_group_map(
-    num_tokens: int, target_groups: int, *, device: torch.device
+    grid_size: tuple[int, int], target_groups: int, *, device: torch.device
 ) -> Tensor:
-    """Partition row-major positions into exactly ``target_groups`` balanced groups."""
+    """Partition the grid into exactly ``target_groups`` contiguous 2D rectangular tiles.
+
+    The grid is cut into horizontal bands of near-equal height, and every band
+    into near-equal column tiles, with the tile count per band chosen so the
+    total is exactly ``target_groups``. Every group is a rectangle of adjacent
+    patches (no group wraps from one row's end to the next row's start), and the
+    tiles are as square as the budget allows. Content is ignored.
+    """
+    height, width = grid_size
+    num_tokens = height * width
     if not 1 <= target_groups <= num_tokens:
         raise ValueError("target_groups must lie within the original token range")
-    positions = torch.arange(num_tokens, device=device, dtype=torch.long)
-    return torch.div(positions * target_groups, num_tokens, rounding_mode="floor")
+    # Choose the band count so tiles are close to square, within feasible limits.
+    ideal_bands = round((target_groups * height / width) ** 0.5)
+    bands = min(height, max(math.ceil(target_groups / width), ideal_bands, 1))
+    band_heights = _balanced_splits(height, bands)
+    tiles_per_band = _balanced_splits(target_groups, bands)
+    group_map = torch.empty(height, width, dtype=torch.long)
+    next_id = 0
+    row = 0
+    for band_height, tiles in zip(band_heights, tiles_per_band):
+        col = 0
+        for tile_width in _balanced_splits(width, tiles):
+            group_map[row : row + band_height, col : col + tile_width] = next_id
+            next_id += 1
+            col += tile_width
+        row += band_height
+    return group_map.reshape(-1).to(device)
 
 
 def _build_coordinate_grid(grid_size: tuple[int, int], device: torch.device) -> Tensor:
@@ -429,7 +458,7 @@ def merge_tokens(
             num_groups = max(1, min(num_tokens, int(round(num_tokens * requested_ratio))))
             effective_merge_size = (1, 1)
             group_map = _build_uniform_budget_group_map(
-                num_tokens, num_groups, device=tokens.device
+                grid_size, num_groups, device=tokens.device
             )
         else:
             effective_merge_size = _resolve_group_shape(
