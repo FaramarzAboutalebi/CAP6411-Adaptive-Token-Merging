@@ -65,9 +65,12 @@ assignment, aggregation weights/token sizes, and coordinates used by merging.
 
 The standalone API now has two methods:
 
-- `method="uniform"` uses balanced groups in original row-major spatial order.
-  If `merge_size` is omitted, `retention_ratio` is converted to an exact retained
-  token count with `round(N * retention_ratio)`. The legacy `merge_ratio` name is
+- `method="uniform"` ignores content and tiles the grid into contiguous 2D
+  rectangles: near-equal horizontal bands, each split into near-equal column
+  tiles. If `merge_size` is omitted, `retention_ratio` is converted to an exact
+  retained token count with `round(N * retention_ratio)` and that many tiles are
+  used. (An earlier version grouped consecutive row-major positions, which
+  joined the end of one row with the start of the next.) The legacy `merge_ratio` name is
   accepted as an alias. When an explicit rectangular `merge_size` is used,
   achieved counts are still recorded but no ratio target is implied.
   When `merge_size` is provided explicitly, ratio-based requested counts are

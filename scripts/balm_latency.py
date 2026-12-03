@@ -35,6 +35,8 @@ def main() -> None:
     parser.add_argument("--variants", nargs="*", default=[])
     parser.add_argument("--preset", nargs="*", default=[], choices=sorted(PRESETS))
     parser.add_argument("--prior", type=Path, nargs="*", default=[])
+    parser.add_argument("--finetuned-decoder", type=Path, default=None,
+                        help="decoder for _ft variants (same size, so latency matches non-_ft variants)")
     parser.add_argument("--batch-sizes", type=int, nargs="+", default=[1, 8, 32])
     parser.add_argument("--warmup", type=int, default=25)
     parser.add_argument("--iters", type=int, default=100)
@@ -52,7 +54,8 @@ def main() -> None:
     for path in args.prior:
         prior = TokenPrior.load(path).to(device)
         priors[prior.merge_after_block] = prior
-    build = make_builder(model, priors)
+    parser_ft = getattr(args, "finetuned_decoder", None)
+    build = make_builder(model, priors, parser_ft)
 
     # Real MRI slices (latency of BALM does not depend on content, but use real inputs anyway).
     validation = sorted(json.loads(args.manifest.read_text())["splits"]["validation"])

@@ -307,6 +307,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
         locality: bool = True,
         levels: int = 3,
         head_aware: bool = True,
+        plan_reuse: int = 1,
         mode: str = "unmerge",
         proportional_attention: bool = True,
     ) -> None:
@@ -327,6 +328,9 @@ class BoundaryAwareMergingSegmenter(nn.Module):
         self.locality = bool(locality)
         self.levels = int(levels)
         self.head_aware = bool(head_aware)
+        if plan_reuse < 1:
+            raise ValueError("plan_reuse must be >= 1")
+        self.plan_reuse = int(plan_reuse)
         self.mode = mode
         self.proportional_attention = bool(proportional_attention)
         self.last_plan: MergePlan | None = None
@@ -350,6 +354,7 @@ class BoundaryAwareMergingSegmenter(nn.Module):
             "locality": self.locality,
             "levels": self.levels,
             "head_aware": self.head_aware,
+            "plan_reuse": self.plan_reuse,
             "mode": self.mode,
             "proportional_attention": self.proportional_attention,
         }
@@ -381,15 +386,26 @@ class BoundaryAwareMergingSegmenter(nn.Module):
             else:
                 if plan is None:
                     patch_tokens = x[:, prefix:]
+                    # Temporal reuse: plan on every ``plan_reuse``-th slice of the batch and
+                    # reuse it for the following slices (batches hold consecutive slices).
+                    anchors = torch.arange(0, x.shape[0], self.plan_reuse, device=x.device)
+                    anchor_tokens = patch_tokens[anchors]
                     prior = None
                     if self.prior is not None:
-                        prior = self.prior(backbone.norm(patch_tokens))
+                        prior = self.prior(backbone.norm(anchor_tokens))
                     self.last_prior = prior
                     plan = plan_merge(
-                        patch_tokens, self.keep, grid_size=grid, prior=prior, region=head,
+                        anchor_tokens, self.keep, grid_size=grid, prior=prior,
+                        region=None if head is None else head[anchors],
                         prior_weight=self.prior_weight, edge_weight=self.edge_weight,
                         locality=self.locality, levels=self.levels,
                     )
+                    if self.plan_reuse > 1:
+                        owner = torch.arange(x.shape[0], device=x.device) // self.plan_reuse
+                        plan = MergePlan(
+                            group=plan.group[owner], sizes=plan.sizes[owner],
+                            coords=plan.coords[owner], grid_size=plan.grid_size,
+                        )
                     self.last_plan = plan
                     rope_merged = _rope_at(backbone.rope_embed, plan.coords, grid)
                     if self.proportional_attention:

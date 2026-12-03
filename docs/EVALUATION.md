@@ -65,19 +65,21 @@ The patient is the unit of analysis.
 - **Tables:** `format_table(..., latex=True)` writes a CVPR-ready
   `mean ± std` table.
 
-## Planned ablations
+## Ablations
 
 All variants share the same 187 validation patients, preprocessing, threshold and `MetricConfig`.
+Token budgets use `retention_ratio` = retained patch tokens / 225 (1.0 = no merging).
+Results for A3–A7 on merging are in [`BALM.md`](BALM.md).
 
-| # | Ablation | Variants | Needs |
+| # | Ablation | Variants | Status |
 |---|---|---|---|
-| A1 | Decision rule | raw, nesting, small-component removal (50 vox), ET total < 200 vox cleared | Baseline only, available now |
-| A2 | Threshold | 0.3 / 0.4 / 0.5 / 0.6 / 0.7 | Baseline only, available now |
-| A3 | Merge ratio | uniform and adaptive at r ∈ {0.1, 0.25, 0.4, 0.5} | WS2 |
-| A4 | Adaptive vs uniform at equal r | paired comparison, boundary bands, token patches | WS2 |
-| A5 | Matched latency | adaptive vs reduced resolution at similar latency | WS2 + WS3 latencies (`plot_metric_vs_x(x_values=...)`) |
-| A6 | Merge design | merge location (blocks), boundary-token protection, reconstruction method | WS2 options exposed via `VariantSpec.params` |
-| A7 | Tumor size and small lesions | small/medium/large WT strata, ET lesion recall per size bin | Any of the above |
+| A1 | Decision rule | raw, nesting, small-component removal (50 vox), ET total < 200 vox cleared | Done (baseline) |
+| A2 | Threshold | 0.3 / 0.4 / 0.5 / 0.6 / 0.7 | Done (baseline) |
+| A3 | Token budget | BALM, uniform tiles and reduced resolution at 169 / 144 / 121 / 100 / 81 / 64 / 49 tokens (plus 36 / 25 for BALM) | Done |
+| A4 | Adaptive vs uniform at equal budget | paired comparison, boundary bands, token patches | Done |
+| A5 | Matched latency | BALM vs reduced resolution vs uniform at measured latency (WS3 benchmark) | Done |
+| A6 | Merge design | learned prior, locality, size-weighted attention, hierarchy, head-aware merging, merge block, unmerge vs persistent | Done |
+| A7 | Tumor size and small lesions | WT size strata, ET lesion recall per size bin | Done |
 
 A1 and A2 cost no extra GPU time: `evaluate_model` applies every rule to the same forward pass.
 

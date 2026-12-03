@@ -12,6 +12,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import re
 from pathlib import Path
 
 import matplotlib
@@ -34,10 +35,12 @@ from cap6411_atm.evaluation.statistics import (  # noqa: E402
 FAMILY_STYLE = {
     "baseline": ("Full model (225 tokens)", "#000000", "*"),
     "lowres": ("Lower input resolution", "#E69F00", "s"),
-    "uniform": ("Uniform merging (fixed blocks)", "#56B4E9", "^"),
-    "adaptive": ("Global similarity clustering", "#CC79A7", "v"),
-    "balm": ("BALM (ours)", "#009E73", "o"),
-    "balm_persistent": ("BALM, tokens kept merged (ours, faster)", "#0072B2", "D"),
+    "uniform": ("Uniform merging (2D tiles, content-blind)", "#56B4E9", "^"),
+    "adaptive": ("Global similarity clustering (WS2)", "#CC79A7", "v"),
+    "balm": ("BALM, merge/unmerge every block (ours)", "#009E73", "o"),
+    "balm_persistent": ("BALM (ours, main)", "#0072B2", "D"),
+    "balm_ft": ("BALM + fine-tuned decoder (ours)", "#D55E00", "P"),
+    "balm_reuse": ("BALM + plan reuse across slices (ours)", "#7F7F7F", "X"),
 }
 
 
@@ -58,8 +61,27 @@ def tokens_of(variant: str) -> int:
         return (int(variant.split("_")[1]) // 16) ** 2
     if variant.startswith("balm_k"):
         return int(variant.split("_")[1][1:])
-    achieved = {"uniform_k0.50_b2": 120, "uniform_k0.33_b2": 75, "uniform_k0.25_b2": 60}
-    return achieved.get(variant, np.nan)  # global clustering: data-dependent count
+    match = re.fullmatch(r"(?:uniform|adaptive)_t([0-9]+)_b[0-9]+", variant)
+    if match:
+        return int(match.group(1))
+    return np.nan
+
+
+def balm_family(name: str, default: str) -> str:
+    """Plot family of a BALM variant: main sweeps vs fine-tuned vs plan-reuse vs ablations."""
+
+    if not name.startswith("balm_k"):
+        return default
+    flags = name.split("_")[2:]
+    if "ft" in flags:
+        return "balm_ft"
+    if any(re.fullmatch(r"r[0-9]+", f) for f in flags):
+        return "balm_reuse"
+    if flags == ["persistent"]:
+        return "balm_persistent"
+    if not flags:
+        return "balm"
+    return "balm_ablation"
 
 
 def main() -> None:
@@ -88,9 +110,8 @@ def main() -> None:
     if missing:
         print("no latency measured for", missing, "- they are left out of latency-based outputs")
     families = raw.drop_duplicates("variant").set_index("variant")["family"].to_dict()
-    for name in families:
-        if name.startswith("balm_k") and name.endswith("_persistent") and name.count("_") == 2:
-            families[name] = "balm_persistent"
+    for name in list(families):
+        families[name] = balm_family(name, families[name])
     raw["family"] = raw["variant"].map(families)
 
     latency = pd.read_csv(args.latency_csv)
@@ -124,16 +145,14 @@ def main() -> None:
     col = f"ms_b{args.batch_size}"
     for family, (label, color, marker) in FAMILY_STYLE.items():
         sub = table[(table["family"] == family)]
-        if family == "balm":
-            sub = sub.loc[[v for v in sub.index if v.count("_") == 1]]  # main sweep only, no ablations
         sub = sub[np.isfinite(sub[col])]
         if sub.empty:
             continue
         sub = sub.sort_values(col)
         ax.plot(sub[col], sub["dice_macro"], marker=marker, color=color, label=label,
-                lw=2 if family == "balm" else 1.4, ms=9 if family == "baseline" else 6, ls="-" if len(sub) > 1 else "none")
+                lw=2.4 if family == "balm_persistent" else 1.4, ms=9 if family == "baseline" else 6, ls="-" if len(sub) > 1 else "none")
         for name, row in sub.iterrows():
-            if family in ("balm", "balm_persistent", "lowres") and np.isfinite(row["tokens"]):
+            if family in ("balm_persistent", "lowres", "uniform") and np.isfinite(row["tokens"]):
                 ax.annotate(f"{int(row['tokens'])}", (row[col], row["dice_macro"]), textcoords="offset points",
                             xytext=(4, -10 if family == "lowres" else 5), fontsize=8, color=color)
     ax.set_xlabel(f"Measured latency, ms per batch of {args.batch_size} slices (lower is better)")
@@ -146,15 +165,35 @@ def main() -> None:
     fig.savefig(out / "pareto_dice_vs_latency.pdf")
     plt.close(fig)
 
+    # ---- Dice vs token budget (A3) ----
+    fig, ax = plt.subplots(figsize=(7.5, 5))
+    for family in ("lowres", "uniform", "adaptive", "balm_persistent", "balm", "balm_ft"):
+        sub = table[(table["family"] == family) & np.isfinite(table["tokens"])].sort_values("tokens")
+        if sub.empty:
+            continue
+        label, color, marker = FAMILY_STYLE[family]
+        ax.plot(sub["tokens"], sub["dice_macro"], marker=marker, color=color, label=label,
+                lw=2.4 if family == "balm_persistent" else 1.4, ls="-" if len(sub) > 1 else "none")
+    ax.axhline(table.loc["baseline", "dice_macro"], color="black", ls="--", lw=1, label="Full model (225 tokens)")
+    ax.set_xlabel("Encoder patch tokens per slice (of 225)")
+    ax.set_ylabel("Validation Macro Dice")
+    ax.set_title(f"Quality vs token budget (187 validation patients, rule: {args.rule})")
+    ax.grid(alpha=0.3)
+    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    fig.tight_layout()
+    fig.savefig(out / "dice_vs_tokens.png", dpi=200)
+    fig.savefig(out / "dice_vs_tokens.pdf")
+    plt.close(fig)
+
     # ---- Matched latency: BALM interpolated at each reduced-resolution latency ----
-    sweep = [v for v in table.index if v.startswith("balm_k") and (v.count("_") == 1 or
-             (v.count("_") == 2 and v.endswith("_persistent")))]
+    sweep = [v for v in table.index if table.loc[v, "family"] in ("balm", "balm_persistent")]
     balm = table.loc[sweep]
     balm = balm[np.isfinite(balm[col])].sort_values(col)
     # Pareto front (best Dice at or below each latency) for interpolation.
     front = balm[balm["dice_macro"] >= balm["dice_macro"].cummax()]
     matched = []
-    for name, row in table[table["family"] == "lowres"].iterrows():
+    competitors = table[table["family"].isin(["lowres", "uniform", "adaptive"])]
+    for name, row in competitors[np.isfinite(competitors[col])].iterrows():
         x = row[col]
         if balm[col].min() <= x <= balm[col].max():
             interp = float(np.interp(x, front[col], front["dice_macro"]))
@@ -164,7 +203,7 @@ def main() -> None:
         faster = balm[balm[col] <= x * 1.02]
         partner = faster["dice_macro"].idxmax() if not faster.empty else None
         matched.append({
-            "lowres": name, "lowres_ms": x, "lowres_dice": row["dice_macro"],
+            "competitor": name, "competitor_ms": x, "competitor_dice": row["dice_macro"],
             "balm_dice_interpolated": interp,
             "balm_partner": partner,
             "balm_partner_ms": balm.loc[partner, col] if partner else np.nan,
@@ -177,17 +216,19 @@ def main() -> None:
     # Paired per-patient tests for each matched pair (BALM partner vs lowres).
     tests = []
     for _, row in matched.dropna(subset=["balm_partner"]).iterrows():
-        pair = raw[raw["variant"].isin([row["lowres"], row["balm_partner"]])]
-        comp = paired_comparison(pair, row["lowres"], metrics=["dice", "hd95", "nsd_2mm"], n_resamples=5000)
-        comp["lowres"] = row["lowres"]
+        pair = raw[raw["variant"].isin([row["competitor"], row["balm_partner"]])]
+        comp = paired_comparison(pair, row["competitor"], metrics=["dice", "hd95", "nsd_2mm"], n_resamples=5000)
+        comp["competitor"] = row["competitor"]
         tests.append(comp)
     if tests:
         tests = pd.concat(tests, ignore_index=True)
         tests.round(5).to_csv(out / "matched_latency_paired_tests.csv", index=False)
 
     # ---- Boundary / token-patch / small-lesion analysis for selected methods ----
-    selected = [v for v in ("baseline", "lowres_176", "lowres_160", "uniform_k0.33_b2", "adaptive_k0.50_b2",
-                            "balm_k100", "balm_k49", "balm_k36") if v in variants]
+    selected = [v for v in ("baseline", "lowres_176", "lowres_160", "lowres_144", "uniform_t100_b0",
+                            "uniform_t49_b0", "adaptive_t121_b0", "balm_k100_persistent",
+                            "balm_k64_persistent", "balm_k49_persistent", "balm_k36_persistent",
+                            "balm_k36_persistent_ft") if v in variants]
     sel = raw[raw["variant"].isin(selected)]
     bands = boundary_profile(sel, region="WT").reindex(selected)
     patches = patch_profile(sel, region="WT").reindex(selected)
@@ -212,7 +253,7 @@ def main() -> None:
     plt.close(fig)
 
     # ---- Ablations ----
-    ablation_names = [v for v in variants if v.startswith("balm_k49") or v.startswith("balm_k64")]
+    ablation_names = [v for v in variants if v.startswith(("balm_k49", "balm_k64", "balm_k36"))]
     ablation = table.loc[ablation_names, ["tokens", col, "dice_macro", "dice_WT", "dice_TC", "dice_ET", "hd95_med_ET"]]
     ablation.round(4).to_csv(out / "ablations.csv")
     (out / "ablations.md").write_text(to_markdown(ablation.round(4)), encoding="utf-8")

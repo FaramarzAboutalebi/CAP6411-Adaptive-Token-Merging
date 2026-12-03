@@ -15,7 +15,9 @@ Variant names (``--variants``):
                                   block 0, with the learned tumor prior (--prior). Ablations:
                                   noprior, global, persistent, noprop, L1 (one level), nohead
                                   (allow merges across the head boundary), b2 (merge after
-                                  block 2, needs a block-2 prior or noprior)
+                                  block 2, needs a block-2 prior or noprior), r<N> (reuse
+                                  each merge plan for N consecutive slices), ft (decoder
+                                  fine-tuned under BALM, needs --finetuned-decoder)
 
 Every variant records ``VariantSpec.retention_ratio`` = retained patch tokens / 225
 (the repository convention since the WS2-WS4 integration; 1.0 = no merging).
@@ -81,7 +83,8 @@ PRESETS = {
 _MERGE = re.compile(r"(uniform|adaptive)_(k[0-9.]+|t[0-9]+)_b([0-9]+)")
 _LOWRES = re.compile(r"lowres_([0-9]+)")
 _BALM = re.compile(r"balm_k([0-9]+)((?:_[A-Za-z0-9]+)*)")
-_BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2", "nohead"}
+_BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2", "nohead", "ft"}
+_REUSE_FLAG = re.compile(r"r([0-9]+)")  # r4: reuse each merge plan for 4 consecutive slices
 
 
 CLEANUP_RULES = {**DEFAULT_RULES, "nested_cc50": POSTPROCESSING_ABLATION["nested_cc50"]}
@@ -114,7 +117,7 @@ def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
     if match:
         keep = int(match.group(1))
         flags = [flag for flag in match.group(2).split("_") if flag]
-        unknown = set(flags) - _BALM_FLAGS
+        unknown = {flag for flag in flags if flag not in _BALM_FLAGS and not _REUSE_FLAG.fullmatch(flag)}
         if unknown:
             raise ValueError(f"{name}: unknown BALM options {sorted(unknown)}")
         return VariantSpec(
@@ -124,10 +127,31 @@ def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
     raise ValueError(f"unknown variant {name!r}")
 
 
-def make_builder(model: BraTSDINOv3Segmenter, priors: dict[int, TokenPrior] | None = None):
-    """Variants share one model; the encoder's merge settings are switched per variant."""
+def make_builder(
+    model: BraTSDINOv3Segmenter,
+    priors: dict[int, TokenPrior] | None = None,
+    finetuned_decoder: Path | None = None,
+):
+    """Variants share one model; the encoder's merge settings are switched per variant.
+
+    ``_ft`` BALM variants use a copy of the model whose decoder was fine-tuned with
+    ``balm_finetune_decoder.py`` (loaded once, on first use).
+    """
 
     encoder = model.encoder
+    finetuned: dict[str, BraTSDINOv3Segmenter] = {}
+
+    def finetuned_model() -> BraTSDINOv3Segmenter:
+        if "model" not in finetuned:
+            if finetuned_decoder is None:
+                raise SystemExit("_ft variants need --finetuned-decoder")
+            import copy
+
+            clone = copy.deepcopy(model)
+            payload = torch.load(finetuned_decoder, map_location="cpu", weights_only=True)
+            clone.decoder.load_state_dict(payload["decoder_state_dict"])
+            finetuned["model"] = clone.eval()
+        return finetuned["model"]
 
     def configure(method, keep=0.5, block=2):
         encoder.merge_method = method
@@ -150,8 +174,10 @@ def make_builder(model: BraTSDINOv3Segmenter, priors: dict[int, TokenPrior] | No
                 if not priors or block not in priors:
                     raise SystemExit(f"{spec.name}: needs --prior trained after block {block} (or add _noprior)")
                 prior = priors[block]
+            reuse = next((int(f[1:]) for f in flags if _REUSE_FLAG.fullmatch(f)), 1)
+            base = finetuned_model() if "ft" in flags else model
             return BoundaryAwareMergingSegmenter(
-                model, spec.params["keep"], merge_after_block=block, prior=prior,
+                base, spec.params["keep"], merge_after_block=block, prior=prior, plan_reuse=reuse,
                 locality="global" not in flags, mode="persistent" if "persistent" in flags else "unmerge",
                 proportional_attention="noprop" not in flags, levels=1 if "L1" in flags else 3,
                 head_aware="nohead" not in flags,
@@ -172,6 +198,8 @@ def main() -> None:
     parser.add_argument("--patients", type=int, default=None, help="first N validation patients (smoke test)")
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--prior", type=Path, nargs="*", default=[], help="BALM token prior(s) (balm_train_prior.py)")
+    parser.add_argument("--finetuned-decoder", type=Path, default=None,
+                        help="decoder fine-tuned under BALM (balm_finetune_decoder.py), for _ft variants")
     parser.add_argument("--cleanup", action="store_true",
                         help="also score the A1 clean-up rule (nesting + remove components < 50 voxels)")
     args = parser.parse_args()
@@ -201,13 +229,15 @@ def main() -> None:
                                patients=patients, batch_size=args.batch_size, cache_dir=args.cache_dir)
     checkpoint = {"dinov3": args.dinov3_checkpoint, "adapter_decoder": args.artifact}
     checkpoint.update({f"balm_prior_{index}": path for index, path in enumerate(args.prior)})
+    if args.finetuned_decoder is not None:
+        checkpoint["balm_finetuned_decoder"] = args.finetuned_decoder
     provenance = build_provenance(
         checkpoint=checkpoint,
         dataset=args.archive, manifest=args.manifest, inspection_config=INSPECTION_CONFIG,
         model_config=MODEL_CONFIG.name,
     )
     started = time.perf_counter()
-    frame = run_ablation(variants, make_builder(model, priors), loader, run_dir, provenance=provenance,
+    frame = run_ablation(variants, make_builder(model, priors, args.finetuned_decoder), loader, run_dir, provenance=provenance,
                          device=device, progress=True)
     print(f"done in {time.perf_counter() - started:.0f}s -> {run_dir}")
     print(global_dice(frame).round(4).to_string())

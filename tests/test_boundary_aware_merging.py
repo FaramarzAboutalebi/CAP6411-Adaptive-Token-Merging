@@ -196,6 +196,19 @@ class SegmenterTests(unittest.TestCase):
                 out = BoundaryAwareMergingSegmenter(self.model, keep, **kwargs)(self.images[:1])
             self.assertEqual(tuple(out.shape), (1, 3, 240, 240))
 
+    def test_plan_reuse_shares_the_anchor_plan(self) -> None:
+        images = torch.cat([self.images[:1]] * 3)  # three identical "consecutive slices"
+        with torch.no_grad():
+            per_slice = BoundaryAwareMergingSegmenter(self.model, 49)(images)
+            reused_model = BoundaryAwareMergingSegmenter(self.model, 49, plan_reuse=2)
+            reused = reused_model(images)
+        plan = reused_model.last_plan
+        self.assertEqual(tuple(plan.group.shape), (3, 225))
+        self.assertTrue(torch.equal(plan.group[0], plan.group[1]))
+        self.assertTrue(torch.allclose(per_slice, reused, atol=1e-5))
+        with self.assertRaises(ValueError):
+            BoundaryAwareMergingSegmenter(self.model, 49, plan_reuse=0)
+
     def test_prior_must_match_merge_block(self) -> None:
         with self.assertRaises(ValueError):
             BoundaryAwareMergingSegmenter(self.model, 64, prior=TokenPrior(768, merge_after_block=2))
