@@ -64,6 +64,23 @@ class TokenMergingTests(unittest.TestCase):
         self.assertEqual(reconstructed.shape, tokens.shape)
         self.assertFalse(torch.allclose(reconstructed, tokens))
 
+    def test_uniform_budget_groups_are_contiguous_rectangles(self) -> None:
+        # Regression: reading-order grouping joined the right edge of one row with
+        # the left edge of the next, putting the merged token's position mid-grid.
+        tokens = torch.randn(1, 225, 4)
+        for retained in (169, 144, 121, 112, 100, 81, 64, 56, 49, 36, 25, 16, 1):
+            with self.subTest(retained=retained):
+                _, state = merge_tokens(
+                    tokens, grid_size=(15, 15), retention_ratio=retained / 225, method="uniform"
+                )
+                self.assertEqual(state.merged_count, retained)
+                groups = state.original_to_merged[0].reshape(15, 15)
+                for group in range(retained):
+                    rows, cols = torch.nonzero(groups == group, as_tuple=True)
+                    height = int(rows.max() - rows.min()) + 1
+                    width = int(cols.max() - cols.min()) + 1
+                    self.assertEqual(height * width, rows.numel())
+
     def test_uniform_retention_metrics_report_requested_and_achieved_counts(self) -> None:
         tokens = torch.zeros(1, 225, 2)
         for requested_ratio in (0.25, 0.5, 0.75):

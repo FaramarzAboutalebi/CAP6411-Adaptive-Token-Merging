@@ -33,10 +33,11 @@ the DINOv3 segmentation baseline, checkpoint resume, and two full-cohort
 training epochs are complete. The best completed full-cohort validation Macro
 Dice is **0.819175669195643** on the 187-patient validation split. This is
 validation performance, not independent-test performance; the 188-patient test
-split remains isolated and unevaluated. An opt-in synthetic-tested inter-block
-token-merging path and reusable benchmark/evaluation helpers are now available.
-Official-weight experiments, standardized performance comparisons, and final
-quality evaluation remain planned work; no speedup or quality gain is claimed.
+split remains isolated and unevaluated. Adaptive token merging is complete: **BALM** (boundary-aware local merging,
+[`docs/BALM.md`](docs/BALM.md)) keeps the full model's validation Macro Dice
+(0.8195 vs 0.8196) with 100 of 225 encoder tokens at 1.44× measured speed, and beats
+lowering the input resolution at every matched latency (+0.05 to +0.09 Dice,
+p < 1e-4, 187 patients) while keeping tumor-boundary errors at the full model's level.
 
 ## Team — Workstreams and Status
 
@@ -50,9 +51,9 @@ Each role includes implementation, testing, experiments, documentation, and cont
 | Workstream | Selection |
 |---|---|
 | Dataset & segmentation baseline | Completed |
-| Adaptive token merging | Unassigned |
-| Efficiency & baseline comparisons | Unassigned |
-| Segmentation evaluation & ablations | Baseline evaluated (A1, A2, A7); merging ablations A3–A6 wait on Workstream 2 ([`docs/EVALUATION.md`](docs/EVALUATION.md), runbook: [`docs/WORKSTREAM4_RUNBOOK.md`](docs/WORKSTREAM4_RUNBOOK.md)) |
+| Adaptive token merging | Completed: uniform/global merging ([`docs/TOKEN_MERGING_INTEGRATION.md`](docs/TOKEN_MERGING_INTEGRATION.md)) and BALM ([`docs/BALM.md`](docs/BALM.md)) |
+| Efficiency & baseline comparisons | Completed: benchmark, reduced resolution ([`docs/BENCHMARKING.md`](docs/BENCHMARKING.md)), matched-latency results in [`docs/BALM.md`](docs/BALM.md) |
+| Segmentation evaluation & ablations | Completed: A1–A7 on 187 validation patients ([`docs/EVALUATION.md`](docs/EVALUATION.md), [`docs/BALM.md`](docs/BALM.md), runbook: [`docs/WORKSTREAM4_RUNBOOK.md`](docs/WORKSTREAM4_RUNBOOK.md)) |
 
 ### Role 1 — Dataset & Segmentation Baseline
 
@@ -351,13 +352,14 @@ Suggested branch names:
 We aim to deliver:
 
 - [x] Reproducible DINOv3 + BraTS segmentation baseline
-- [ ] Working uniform token merging
-- [ ] Working adaptive token merging
-- [ ] Reduced-resolution comparison
-- [ ] Dice and boundary evaluation (pipeline on `feature/evaluation`; see [`docs/EVALUATION.md`](docs/EVALUATION.md))
-- [ ] Real latency and peak-memory measurements
-- [ ] Matched-latency quality comparison
-- [ ] Ablation experiments and failure analysis
+- [x] Working uniform token merging (exact-budget 2D tiles)
+- [x] Working adaptive token merging (BALM; global clustering as a baseline)
+- [x] Reduced-resolution comparison
+- [x] Dice and boundary evaluation ([`docs/EVALUATION.md`](docs/EVALUATION.md), [`docs/BALM.md`](docs/BALM.md))
+- [x] Real latency and peak-memory measurements (RTX 4080, real MRI slices)
+- [x] Matched-latency quality comparison
+- [x] Ablation experiments and failure analysis
+- [x] Stretch: light fine-tuning and slice-to-slice token reuse
 - [ ] Final CVPR-format report
 - [ ] Reproducible GitHub repository
 - [ ] Presentation with contributions from all members
