@@ -27,7 +27,7 @@ scripts: `scripts/balm_*.py`, `scripts/ws4_run_merging.py`.
 | Beats lower input resolution at equal measured latency | Done | [Matched latency](#matched-latency): +0.05 to +0.09 Dice at every overlapping latency, p < 1e-4 |
 | Error analysis at boundaries | Done | [Boundaries](#boundaries-and-thin-structures): boundary-token error, surface Dice, HD95 |
 | Error analysis at thin structures | Done | ET (thin enhancing rim) Dice/HD95, ET lesion detection by size |
-| Stretch: light fine-tuning to recover accuracy | Done, with an honest control | [Fine-tuning](#stretch-goals): decoder-only, 4 minutes; most of the gain also appears without merging |
+| Stretch: light fine-tuning to recover accuracy | Done, with two controls | [Fine-tuning](#stretch-goals): decoder-only, 4 minutes; most of the gain also appears without merging, and lower resolution fine-tuned the same way still loses by 0.05–0.06 Dice |
 | Stretch: temporal token reuse | Done (slice-to-slice) | [Plan reuse](#stretch-goals): plan computed every 4th slice, −0.001 Dice, 3% faster |
 
 ## Method
@@ -42,8 +42,9 @@ slice to a fixed budget of `K` tokens:
    background collapses into large groups), so the budget can go down to 4 tokens. A
    merged token's RoPE position is its members' centroid.
 2. **Learned tumor prior.** A 769-parameter linear probe on the normalized block-0
-   tokens predicts whether a token touches tumor (`scripts/balm_train_prior.py`; 50
-   training-split patients; AUC 0.987 on 10 held-out training patients). A candidate's
+   tokens predicts whether a token touches tumor (`scripts/balm_train_prior.py
+   --patients 60`: the first 60 training-split patients, 50 used to fit and the last 10
+   held out for the check; AUC 0.987 on those 10). A candidate's
    merge score is its best local cosine similarity minus the dilated prior, so likely
    tumor tokens merge last.
 3. **Head-aware merging.** BraTS is skull-stripped: tokens whose input patch is all zero
@@ -77,7 +78,8 @@ boundary-level evaluation on 3D MRI.
 - Latency: Workstream 3's `benchmark` (CUDA events, 25 warm-up + 100 timed iterations,
   3 interleaved repeats, median), fp16 autocast, real MRI slices, one variant at a time,
   GPU otherwise idle. NVIDIA GeForce RTX 4080, driver 621.24, CUDA 13.0,
-  PyTorch 2.11.0+cu130.
+  PyTorch 2.11.0+cu130. Every timing row and the environment are in
+  [`docs/results/balm/`](results/balm/) (`latency.csv`, `env.json`).
 - Baselines, all training-free like BALM: reduced resolution (Workstream 3's
   `ReducedResolutionSegmenter`), uniform merging (content-blind 2D tiles, Workstream 2
   merger, same merge block 0), global similarity clustering (Workstream 2).
@@ -164,14 +166,29 @@ misses a third of the 100–1k-voxel lesions.
 
 **Light fine-tuning** (`scripts/balm_finetune_decoder.py`): only the decoder, 1,500 steps,
 150 training patients, BALM active at 36 tokens, Workstream 1's BCE+Dice loss, 4 minutes.
-A control fine-tunes the full model's decoder the same way.
+Two controls get the same recipe: the full model's decoder (no merging), and a decoder
+fine-tuned for lower resolution at 160 px (`--method lowres --size 160`, evaluated as
+`lowres_160_ft`), so the reduced-resolution baseline is also adapted.
 
-| Macro Dice | Original decoder | Fine-tuned decoder |
-|---|---|---|
-| Full model (225) | 0.8196 | 0.8337 (control) |
-| BALM 100 | 0.8195 | 0.8275 |
-| BALM 49 | 0.8076 | 0.8205 |
-| BALM 36 | 0.7801 | 0.7994 |
+| Macro Dice | ms (batch 32) | Original decoder | Fine-tuned decoder |
+|---|---|---|---|
+| Full model (225) | 44.0 | 0.8196 | 0.8337 (control) |
+| BALM 100 | 30.5 | 0.8195 | 0.8275 |
+| BALM 64 | 27.0 | 0.8157 | 0.8260 |
+| BALM 49 | 25.7 | 0.8076 | 0.8205 |
+| BALM 36 | 24.5 | 0.7801 | 0.7994 |
+| Lower resolution 160 px (100 tokens) | 27.9 | 0.7339 | 0.7677 (control) |
+
+**Fairness control.** Fine-tuning helps lower resolution more than BALM (+0.034 vs +0.010
+at 100 tokens) but closes less than half of the gap. At equal latency, BALM 64 *without*
+fine-tuning (0.8157) still beats fine-tuned lower resolution (0.7677), and with both
+fine-tuned the gap is 0.058. Per patient, fine-tuned BALM 64 beats fine-tuned 160 px for
+177 / 175 / 178 of 187 patients (WT / TC / ET; Wilcoxon p < 1e-28). Fine-tuned lower
+resolution still has worse boundaries: WT boundary-token error 15.7% (BALM 11.3%), WT
+surface Dice @2 mm 0.57 (BALM 0.71), and it detects 62% of ET lesions of 100–1k voxels
+(BALM 84%). Its WT HD95 stays lower (7.3 mm vs 8.6 mm for fine-tuned BALM 64). The
+control's latency was measured in a separate session (28.7 ms; plain 160 px measured
+29.3 ms in that session, 27.9 ms in the main run).
 
 Fine-tuning raises every setting, but the control shows most of the gain comes from the
 Workstream 1 decoder being under-trained (2 epochs), not from adapting to merging: the gap
@@ -200,8 +217,10 @@ stays private (not committed).
 - **Fixed decoder cost** (~35% of time) caps the end-to-end speed-up.
 - **Checkpoint.** Results use the epoch-2 Workstream 1 model. The prior must be
   retrained (~2 min) for another adapter.
-- **Not retrained.** No method is fine-tuned in the main comparison; reduced resolution
-  could improve with fine-tuning at its resolution.
+- **Not retrained.** No method is fine-tuned in the main comparison. Decoder fine-tuning
+  at 160 px is checked as a control ([Stretch goals](#stretch-goals)): it improves lower
+  resolution by 0.034 but BALM still leads by 0.05–0.06 Dice. Fine-tuning the adapter or
+  backbone at the lower resolution was not tried.
 
 ## Reproduce
 
@@ -212,6 +231,8 @@ python scripts/ws4_run_merging.py --out PRIVATE/results --cleanup --prior PRIVAT
 python scripts/balm_finetune_decoder.py --prior PRIVATE/balm_prior_b0.pt --out PRIVATE/ft_k36.pt --keep 36
 python scripts/ws4_run_merging.py --out PRIVATE/results --cleanup --prior PRIVATE/balm_prior_b0.pt \
     --finetuned-decoder PRIVATE/ft_k36.pt --variants balm_k49_persistent_ft balm_k49_persistent_r4
+python scripts/balm_finetune_decoder.py --method lowres --size 160 --out PRIVATE/ft_lowres160.pt
+python scripts/ws4_run_merging.py --out PRIVATE/results --cleanup     --finetuned-decoder PRIVATE/ft_lowres160.pt --variants lowres_160_ft
 python scripts/balm_latency.py --out PRIVATE/latency --prior PRIVATE/balm_prior_b0.pt \
     --variants baseline lowres_160 balm_k64_persistent --batch-sizes 1 8 32
 python scripts/balm_report.py PRIVATE/results/validation187 PRIVATE/latency/latency.csv \

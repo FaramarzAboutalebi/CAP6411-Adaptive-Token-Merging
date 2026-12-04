@@ -35,6 +35,7 @@ from cap6411_atm.evaluation.statistics import (  # noqa: E402
 FAMILY_STYLE = {
     "baseline": ("Full model (225 tokens)", "#000000", "*"),
     "lowres": ("Lower input resolution", "#E69F00", "s"),
+    "lowres_ft": ("Lower resolution + fine-tuned decoder (control)", "#8C564B", "p"),
     "uniform": ("Uniform merging (2D tiles, content-blind)", "#56B4E9", "^"),
     "adaptive": ("Global similarity clustering (WS2)", "#CC79A7", "v"),
     "balm": ("BALM, merge/unmerge every block (ours)", "#009E73", "o"),
@@ -70,6 +71,8 @@ def tokens_of(variant: str) -> int:
 def balm_family(name: str, default: str) -> str:
     """Plot family of a BALM variant: main sweeps vs fine-tuned vs plan-reuse vs ablations."""
 
+    if name.startswith("lowres_") and name.endswith("_ft"):
+        return "lowres_ft"  # fairness control; kept out of the untrained lowres curve
     if not name.startswith("balm_k"):
         return default
     flags = name.split("_")[2:]
@@ -167,7 +170,7 @@ def main() -> None:
 
     # ---- Dice vs token budget (A3) ----
     fig, ax = plt.subplots(figsize=(7.5, 5))
-    for family in ("lowres", "uniform", "adaptive", "balm_persistent", "balm", "balm_ft"):
+    for family in ("lowres", "lowres_ft", "uniform", "adaptive", "balm_persistent", "balm", "balm_ft"):
         sub = table[(table["family"] == family) & np.isfinite(table["tokens"])].sort_values("tokens")
         if sub.empty:
             continue
@@ -225,7 +228,7 @@ def main() -> None:
         tests.round(5).to_csv(out / "matched_latency_paired_tests.csv", index=False)
 
     # ---- Boundary / token-patch / small-lesion analysis for selected methods ----
-    selected = [v for v in ("baseline", "lowres_176", "lowres_160", "lowres_144", "uniform_t100_b0",
+    selected = [v for v in ("baseline", "lowres_176", "lowres_160", "lowres_160_ft", "lowres_144", "uniform_t100_b0",
                             "uniform_t49_b0", "adaptive_t121_b0", "balm_k100_persistent",
                             "balm_k64_persistent", "balm_k49_persistent", "balm_k36_persistent",
                             "balm_k36_persistent_ft") if v in variants]

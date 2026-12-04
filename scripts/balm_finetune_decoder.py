@@ -6,10 +6,16 @@ and BALM's token prior stay frozen) with BALM active at a low token budget, on
 decoder state dict saved to private storage; ``ws4_run_merging.py`` evaluates it
 with the ``_ft`` variant flag and ``--finetuned-decoder``.
 
+``--method lowres --size S`` runs the same recipe with the reduced-resolution
+baseline instead of BALM (evaluated as ``lowres_<S>_ft``). It is the fairness
+control: both methods then get the same decoder adaptation budget.
+
 Usage::
 
     python scripts/balm_finetune_decoder.py --prior PRIOR.pt --out PRIVATE/balm_decoder_ft_k36.pt \\
         --keep 36 --patients 150 --steps 1500
+    python scripts/balm_finetune_decoder.py --method lowres --size 160 \\
+        --out PRIVATE/lowres_decoder_ft_160.pt --patients 150 --steps 1500
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ import torch
 
 from _ws4_paths import INSPECTION_CONFIG, MODEL_CONFIG, add_data_args, require
 
+from cap6411_atm.benchmark import ReducedResolutionSegmenter
 from cap6411_atm.data.dataset import BraTSAxialSliceDataset
 from cap6411_atm.evaluation.provenance import fingerprint_file
 from cap6411_atm.merging.boundary_aware import BoundaryAwareMergingSegmenter, TokenPrior
@@ -35,7 +42,9 @@ from cap6411_atm.training.sampling import PatientLocalBatchSampler, PatientSubse
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_data_args(parser)
-    parser.add_argument("--prior", type=Path, required=True)
+    parser.add_argument("--method", choices=("balm", "lowres"), default="balm")
+    parser.add_argument("--prior", type=Path, default=None, help="BALM token prior (required for --method balm)")
+    parser.add_argument("--size", type=int, default=160, help="input size for --method lowres")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keep", type=int, default=36)
     parser.add_argument("--patients", type=int, default=150, help="training patients (seeded random subset)")
@@ -53,8 +62,13 @@ def main() -> None:
     model = build_pretrained_brats_dinov3(args.dinov3_repo, args.dinov3_checkpoint, config)
     load_adapter_decoder_artifact(model, args.artifact)
     model = model.to(device)
-    prior = TokenPrior.load(args.prior).to(device)
-    balm = BoundaryAwareMergingSegmenter(model, args.keep, prior=prior, mode="persistent")
+    if args.method == "balm":
+        if args.prior is None:
+            parser.error("--method balm needs --prior")
+        prior = TokenPrior.load(args.prior).to(device)
+        wrapper = BoundaryAwareMergingSegmenter(model, args.keep, prior=prior, mode="persistent")
+    else:
+        wrapper = ReducedResolutionSegmenter(model, args.size)
 
     for parameter in model.parameters():
         parameter.requires_grad_(False)
@@ -82,7 +96,7 @@ def main() -> None:
             targets = batch["target"].to(device, non_blocking=True)
             with torch.autocast("cuda", torch.float16):
                 with torch.no_grad():
-                    features = balm.extract_features(images)
+                    features = wrapper.extract_features(images)
                 logits = model.decoder([f.detach() for f in features])
                 loss = loss_fn(logits.float(), targets)
             optimizer.zero_grad(set_to_none=True)
@@ -101,10 +115,12 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "decoder_state_dict": {k: v.detach().cpu() for k, v in model.decoder.state_dict().items()},
-        "keep": args.keep, "mode": "persistent", "steps": args.steps, "patients": args.patients,
+        "method": args.method,
+        **({"keep": args.keep, "mode": "persistent"} if args.method == "balm" else {"size": args.size}),
+        "steps": args.steps, "patients": args.patients,
         "split": "train", "lr": args.lr, "seed": args.seed,
         "base_artifact_sha256": fingerprint_file(args.artifact)["sha256"],
-        "prior_sha256": fingerprint_file(args.prior)["sha256"],
+        "prior_sha256": fingerprint_file(args.prior)["sha256"] if args.prior else None,
     }, args.out)
     print(f"saved {args.out} after {step} steps in {time.perf_counter() - started:.0f}s")
 

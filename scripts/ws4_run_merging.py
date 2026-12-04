@@ -10,7 +10,8 @@ Variant names (``--variants``):
     uniform_t<N>_b<block>         uniform 2D tiles, exactly N of 225 patch tokens after block <block>
     adaptive_t<N>_b<block>        WS2 global similarity clustering, N tokens after block <block>
                                   (k<fraction> instead of t<N> gives the retained fraction)
-    lowres_<size>                 whole image resized to <size>x<size> (Workstream 3 baseline)
+    lowres_<size>[_ft]            whole image resized to <size>x<size> (Workstream 3 baseline);
+                                  _ft uses a decoder fine-tuned at that size (--finetuned-decoder)
     balm_k<K>[_<ablation>...]     boundary-aware local merging (ours), K patch tokens kept after
                                   block 0, with the learned tumor prior (--prior). Ablations:
                                   noprior, global, persistent, noprop, L1 (one level), nohead
@@ -81,7 +82,7 @@ PRESETS = {
 }
 
 _MERGE = re.compile(r"(uniform|adaptive)_(k[0-9.]+|t[0-9]+)_b([0-9]+)")
-_LOWRES = re.compile(r"lowres_([0-9]+)")
+_LOWRES = re.compile(r"lowres_([0-9]+)(_ft)?")
 _BALM = re.compile(r"balm_k([0-9]+)((?:_[A-Za-z0-9]+)*)")
 _BALM_FLAGS = {"noprior", "global", "persistent", "noprop", "L1", "b2", "nohead", "ft"}
 _REUSE_FLAG = re.compile(r"r([0-9]+)")  # r4: reuse each merge plan for 4 consecutive slices
@@ -111,7 +112,7 @@ def parse_variant(name: str, cleanup: bool = False) -> VariantSpec:
         tokens = (size // 16) ** 2
         return VariantSpec(
             name, method="lowres", retention_ratio=round(tokens / 225, 6),
-            params={"size": size, "tokens": tokens}, rules=rules,
+            params={"size": size, "tokens": tokens, "finetuned": bool(match.group(2))}, rules=rules,
         )
     match = _BALM.fullmatch(name)
     if match:
@@ -183,7 +184,8 @@ def make_builder(
                 head_aware="nohead" not in flags,
             ).eval()
         if spec.method == "lowres":
-            return ReducedResolutionSegmenter(model, spec.params["size"]).eval()
+            base = finetuned_model() if spec.params.get("finetuned") else model
+            return ReducedResolutionSegmenter(base, spec.params["size"]).eval()
         return model
 
     return build
@@ -199,7 +201,7 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--prior", type=Path, nargs="*", default=[], help="BALM token prior(s) (balm_train_prior.py)")
     parser.add_argument("--finetuned-decoder", type=Path, default=None,
-                        help="decoder fine-tuned under BALM (balm_finetune_decoder.py), for _ft variants")
+                        help="decoder from balm_finetune_decoder.py, for _ft variants (BALM or lowres)")
     parser.add_argument("--cleanup", action="store_true",
                         help="also score the A1 clean-up rule (nesting + remove components < 50 voxels)")
     args = parser.parse_args()
