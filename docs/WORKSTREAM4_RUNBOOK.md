@@ -24,7 +24,7 @@ test split is never touched; the code refuses it (see "Guardrails" below).
 |---|---|---|---|
 | BraTS 2023 GLI training data | `ASNR-MICCAI-BraTS2023-GLI-Challenge-TrainingData.zip` (13.2 GB, 1,251 patients) | Synapse / team Drive | Do not unzip; the loader reads the ZIP |
 | Split manifest | `brats2023_gli_split_seed42.json` | Team Drive (Workstream 1 package) | 876 / 187 / 188 patients |
-| Workstream 1 adapter + decoder | `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` | Team Drive `workstream1_epoch2/` | SHA-256 `ed0d84ca…` ([`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md)) |
+| Workstream 1 adapter + decoder | `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` (sections below), or the 6-epoch export used for the final BALM results | Team Drive `workstream1_epoch2/`; the 6-epoch export is made from `best.pt` | SHA-256 `ed0d84ca…` / `1b6703b4…` ([`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md)) |
 | DINOv3 backbone weights | `dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth` | Meta's DINOv3 access form (each person accepts the license) | Hash prefix `73cec8be` is in the filename |
 | DINOv3 code | `facebookresearch/dinov3` at commit `6876159` | `git clone` + `git checkout 6876159` | |
 
@@ -78,7 +78,8 @@ python scripts/ws4_run_baseline.py --out /path/to/private/results/workstream4
 
 - One forward pass over all 187 validation patients, scored under the five A1
   rules and four extra thresholds for A2 (A1 and A2 cost no extra GPU time).
-- Checks that the pooled Macro Dice reproduces Workstream 1's **0.8192**
+- Checks that the pooled Macro Dice reproduces the validation Dice recorded in the
+  artifact (**0.8192** for epoch 2, **0.8352** for the 6-epoch export)
   (within 0.002) and stops with an error if it doesn't.
 - Time: about 22 min on an RTX 4080, mostly CPU metric time; about 11 min of
   forward passes plus metrics on a Colab T4.
@@ -140,11 +141,24 @@ for the reported 187-patient numbers.
 
 ## 7. Expected results (check yours against these)
 
+With the 6-epoch export (`1b6703b4…`, used for the final results; details in
+[`EVALUATION.md`](EVALUATION.md)):
+
+| | WT | TC | ET | Macro |
+|---|---|---|---|---|
+| Pooled Dice | 0.879 | 0.865 | 0.762 | **0.8352** |
+| Patient Dice, mean | 0.854 | 0.822 | 0.704 | |
+| HD95, median (mm) | 6.6 | 5.1 | 5.0 | |
+
+With the epoch-2 export (`ed0d84ca…`):
+
 | | WT | TC | ET | Macro |
 |---|---|---|---|---|
 | Pooled Dice | 0.869 | 0.856 | 0.732 | **0.8192** |
 | Patient Dice, mean | 0.843 | 0.800 | 0.668 | |
 | HD95, median (mm) | 13.0 | 5.8 | 6.4 | |
+
+Epoch-2 ablation results:
 
 - **A1:** best rule gives Macro Dice 0.8192 → 0.8196 (too small to claim);
   ET HD95 −2.6 mm; WT false-positive blobs 6.1 → 3.3 per patient.

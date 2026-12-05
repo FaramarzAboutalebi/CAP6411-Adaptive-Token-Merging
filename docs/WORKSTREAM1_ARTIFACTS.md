@@ -1,6 +1,36 @@
 # Workstream 1 model artifacts
 
-## Recommended artifact
+## Final-results artifact (6 completed epochs)
+
+The final BALM results ([`BALM.md`](BALM.md)) use an inference-only export of
+`best.pt` from the continued full-cohort run (same seed and split as the epoch-2
+run, configured for 8 epochs). `best.pt` holds epoch index 5, i.e. 6 completed
+epochs, selected by validation Macro Dice. Export it with the same tool:
+
+```bash
+PYTHONPATH=src python -m cap6411_atm.models.artifacts best.pt dinov3_vitb16_brats_epoch5_adapter_decoder.pt
+```
+
+```text
+Size:    5,276,889 bytes
+SHA-256: 1b6703b44af5a95c23808addf187b3053c5a0f2aec2d8972d5ed8fd5398073b5
+Source full-checkpoint SHA-256 (best.pt, 358,742,443 bytes):
+         a11115dda9820f6e9d30b513e1f3119a1aa9bbf54757ca763a686369c0f91349
+```
+
+| Metric | Epoch 6 (index 5) validation Dice |
+|---|---:|
+| WT | 0.87901291 |
+| TC | 0.86481116 |
+| ET | 0.76172233 |
+| Macro | 0.83518213 |
+
+The Workstream 4 evaluation reproduces this Macro Dice exactly (0.8352 raw;
+0.8346 after the A1 clean-up rule). Because the checkpoint was selected on the
+validation split, its validation score is slightly optimistic; the test split
+remains unevaluated.
+
+## Epoch-2 artifact (earlier results)
 
 Use `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` for teammate integration.
 It is an inference-only export from the best checkpoint after two full-cohort

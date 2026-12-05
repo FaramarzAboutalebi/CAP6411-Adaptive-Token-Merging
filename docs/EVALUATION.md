@@ -5,7 +5,8 @@ images to `[B,3,240,240]` WT/TC/ET logits. Slices are reassembled into
 `[3,240,240,155]` patient volumes, and every metric is computed **per
 patient**, following BraTS convention. The cohort voxel-count Dice that
 Workstream 1's `StreamingDice` reports is computed as well, so the baseline
-number (validation Macro Dice 0.8192) can be reproduced.
+number recorded in the Workstream 1 artifact can be reproduced (0.8192 for the
+epoch-2 export, 0.8352 for the 6-epoch export used for the final results).
 
 | Module | Contents |
 |---|---|
@@ -131,34 +132,39 @@ On an RTX 4080 the full baseline run takes about 22 minutes, mostly CPU metric t
 
 ## Baseline results (validation, n = 187)
 
-Frozen DINOv3 ViT-B/16 + Workstream 1 epoch-2 adapter/decoder, threshold 0.5.
-The pooled Macro Dice is **0.819172**, which reproduces Workstream 1's 0.819176
-(the difference comes from fp16 autocast).
+Frozen DINOv3 ViT-B/16 + Workstream 1 adapter/decoder after 6 epochs (`best.pt` of the
+8-epoch run, selected on validation Dice; see
+[`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md)), threshold 0.5. The pooled
+Macro Dice is **0.835182**, which reproduces Workstream 1's recorded 0.835182. Because the
+checkpoint was selected on this split, these numbers are slightly optimistic. (The
+epoch-2 export gave 0.819172 vs 0.819176; the gap came from fp16 autocast.)
 
 | Region | Pooled Dice | Patient Dice, mean (95% CI) | HD95, median | Surface Dice @ 2 mm, mean |
 |---|---|---|---|---|
-| WT | 0.869 | 0.843 (0.829–0.856) | 13.0 mm | 0.71 |
-| TC | 0.856 | 0.800 (0.773–0.825) | 5.8 mm | 0.74 |
-| ET | 0.732 | 0.668 (0.640–0.694) | 6.4 mm | 0.68 |
+| WT | 0.879 | 0.854 (0.842–0.866) | 6.6 mm | 0.75 |
+| TC | 0.865 | 0.822 (0.796–0.845) | 5.1 mm | 0.80 |
+| ET | 0.762 | 0.704 (0.677–0.729) | 5.0 mm | 0.76 |
 
-- **Where errors are.** 74% of WT errors (63% TC, 72% ET) lie within 2 mm of
+- **Where errors are.** 71% of WT errors (68% TC, 81% ET) lie within 2 mm of
   the ground-truth surface. In 16×16 token patches that straddle the WT
-  boundary, the error rate is 11.2%; in background patches it is 0.02%
-  (about 480× lower). Boundary patches are only 2.2% of all tokens. Merging
+  boundary, the error rate is 10.8%; in background patches it is 0.02%
+  (about 450× lower). Boundary patches are only 2.2% of all tokens. Merging
   background tokens should therefore cost little, while boundary tokens need
   protecting. This is the reference for A4.
-- **A1, decision rules.** The best rule (nesting, removing components under
-  50 voxels, clearing ET under 200 voxels) moves Macro Dice from 0.8192 to
-  0.8196. It lowers ET HD95 by 2.6 mm (95% CI 0.2–7.0; better for 108
-  patients, worse for 10) and cuts WT false-positive components from 6.1 to
-  3.3 per patient.
-- **A2, threshold.** Macro Dice stays within 0.8184–0.8193 for thresholds 0.3 to
-  0.7. ET is over-segmented at every threshold (1.41× the true volume at 0.3,
-  1.32× at 0.7), so this is a model bias, not a threshold problem. The sweep
-  is a validation-only sensitivity check, not a tuned setting.
+- **A1, decision rules.** No rule changes Macro Dice by more than 0.0008
+  (0.8352 raw, 0.8344–0.8346 with clean-up). Nesting plus removing components
+  under 50 voxels (`nested_cc50`, the rule used for all merging results) lowers
+  ET HD95 by 2.4 mm on average (95% CI 0.1–6.8; better for 73 patients, worse
+  for 16) and cuts WT false-positive components from 3.6 to 2.3 per patient.
+  Adding "clear ET under 200 voxels" lowers ET HD95 by 4.4 mm but is not used
+  elsewhere.
+- **A2, threshold.** Macro Dice stays within 0.8340–0.8358 for thresholds 0.3 to
+  0.7. ET is over-segmented at every threshold (1.24× the true volume at 0.3,
+  1.17× at 0.7; 1.21× at 0.5), so this is a model bias, not a threshold problem.
+  The sweep is a validation-only sensitivity check, not a tuned setting.
 - **A7, size and small lesions.** In the smallest WT-size tertile, ET Dice is
-  0.61 (vs 0.70 medium, 0.69 large). Detection of ET lesions under 100 voxels
-  is 40% (n = 607), vs 87% for 100–1k voxels and 100% above 1k voxels.
+  0.66 (vs 0.74 medium, 0.72 large). Detection of ET lesions under 100 voxels
+  is 33% (n = 607), vs 91% for 100–1k voxels and 100% above 1k voxels (raw rule).
 
 ![Baseline overview](figures/workstream4/01_baseline_overview.png)
 ![Errors by boundary distance](figures/workstream4/02_errors_by_boundary_distance.png)

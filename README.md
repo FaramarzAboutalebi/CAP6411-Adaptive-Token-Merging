@@ -29,15 +29,18 @@ official DINOv3 ViT-B/16 encoder, a trainable four-to-three-channel MRI
 adapter, and a lightweight WT/TC/ET segmentation decoder.
 
 **Current status:** Dataset inspection, patient-level splitting, preprocessing,
-the DINOv3 segmentation baseline, checkpoint resume, and two full-cohort
-training epochs are complete. The best completed full-cohort validation Macro
-Dice is **0.819175669195643** on the 187-patient validation split. This is
-validation performance, not independent-test performance; the 188-patient test
-split remains isolated and unevaluated. Adaptive token merging is complete: **BALM** (boundary-aware local merging,
+the DINOv3 segmentation baseline, checkpoint resume, and full-cohort training
+are complete. The 8-epoch run's best checkpoint so far (`best.pt`, 6 completed epochs,
+selected on validation Dice) reaches validation Macro Dice **0.8352** (WT 0.879,
+TC 0.865, ET 0.762) on the 187-patient validation split; the earlier two-epoch
+checkpoint reached 0.819175669195643. These are validation results, not
+independent-test performance; the 188-patient test split remains isolated and
+unevaluated. Adaptive token merging is complete: **BALM** (boundary-aware local merging,
 [`docs/BALM.md`](docs/BALM.md)) keeps the full model's validation Macro Dice
-(0.8195 vs 0.8196) with 100 of 225 encoder tokens at 1.44× measured speed, and beats
-lowering the input resolution at every matched latency (+0.05 to +0.09 Dice,
-p < 1e-4, 187 patients) while keeping tumor-boundary errors at the full model's level.
+(0.8347 vs 0.8346, epoch-6 checkpoint) with 100 of 225 encoder tokens at 1.45× measured
+speed, and beats lowering the input resolution at every matched latency from 24 ms
+(+0.075 to +0.13 Dice, p < 1e-4, 187 patients) while keeping tumor-boundary errors at
+the full model's level.
 
 ## Team — Workstreams and Status
 
@@ -283,8 +286,9 @@ the gated DINOv3 backbone, and restricted trained artifacts through the
 documented access process.
 
 The two-epoch full-cohort baseline reached validation Macro Dice
-`0.819175669195643`. This is the selected validation result, not an independent
-test result.
+`0.819175669195643`; the continued run's best checkpoint (6 completed epochs)
+reached `0.8351821342364415`. Both are selected validation results, not
+independent test results.
 
 For a local editable setup, create and activate a virtual environment, then run:
 
