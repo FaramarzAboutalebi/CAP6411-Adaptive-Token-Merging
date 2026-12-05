@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import hashlib
 import tempfile
 import unittest
 from dataclasses import asdict
@@ -34,11 +35,33 @@ def manifest() -> dict:
 
 
 def checkpoint(data: dict, config: DINOv3SegmentationConfig) -> dict:
+    model_state = {
+        "adapter.projection.weight": torch.zeros(3, 4, 1, 1),
+        "adapter.projection.bias": torch.zeros(3),
+        "encoder.backbone.cls_token": torch.zeros(1, 1, 768),
+        "encoder.backbone.storage_tokens": torch.zeros(1, 4, 768),
+        "decoder.lateral.0.weight": torch.zeros(128, 768, 1, 1),
+        "decoder.prediction.weight": torch.zeros(3, 32, 1, 1),
+        "decoder.prediction.bias": torch.zeros(3),
+    }
     return {
         "epoch": 7,
-        "history": [{} for _ in range(8)],
+        "best_macro_dice": MODULE.EXPECTED_FINAL_VALIDATION["macro_dice"],
+        "history": [
+            {
+                "epoch": index,
+                "validation": {
+                    "dice": {
+                        region: MODULE.EXPECTED_FINAL_VALIDATION[region]
+                        for region in ("WT", "TC", "ET")
+                    },
+                    "macro_dice": MODULE.EXPECTED_FINAL_VALIDATION["macro_dice"],
+                },
+            }
+            for index in range(8)
+        ],
         "model_config": asdict(config),
-        "model_state": {},
+        "model_state": model_state,
         "training_config": {
             "seed": 42,
             "pilot_enabled": False,
@@ -82,7 +105,33 @@ class HeldoutEvaluationTests(unittest.TestCase):
         result = MODULE.verify_frozen_protocol(checkpoint(data, config), data, config)
         self.assertEqual(result["patient_counts"], {"train": 876, "validation": 187, "test": 188})
         self.assertEqual(result["checkpoint_completed_epochs"], 8)
+        self.assertEqual(result["checkpoint_role"], "recovered_epoch8_last")
         self.assertEqual(result["threshold"], 0.5)
+
+    def test_checkpoint_file_guard_checks_complete_size_and_sha256(self) -> None:
+        payload = b"verified recovered checkpoint fixture"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "last.pt"
+            path.write_bytes(payload)
+            expected = hashlib.sha256(payload).hexdigest()
+            self.assertEqual(
+                MODULE.verify_checkpoint_file(
+                    path, expected_sha256=expected, expected_size=len(payload)
+                ),
+                expected,
+            )
+            with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                MODULE.verify_checkpoint_file(
+                    path, expected_sha256="0" * 64, expected_size=len(payload)
+                )
+
+    def test_protocol_rejects_metadata_without_final_model_state(self) -> None:
+        data = manifest()
+        config = DINOv3SegmentationConfig()
+        saved = checkpoint(data, config)
+        saved["model_state"] = {}
+        with self.assertRaisesRegex(ValueError, "non-empty"):
+            MODULE.verify_frozen_protocol(saved, data, config)
 
     def test_protocol_rejects_prior_test_access_and_overlap(self) -> None:
         data = manifest()

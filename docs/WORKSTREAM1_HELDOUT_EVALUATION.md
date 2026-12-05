@@ -8,8 +8,13 @@ patient-level results.
 The protocol is intentionally one-time and frozen:
 
 - original manifest: seed 42, 876 train / 187 validation / 188 test patients;
-- checkpoint: Epoch 8 `best.pt`, SHA-256
-  `f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60`;
+- checkpoint: recovered Epoch 8 `last.pt`, SHA-256
+  `fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec`,
+  size `358743595` bytes;
+- the originally recorded `best.pt` SHA-256 remains
+  `f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60`,
+  but that byte-identical file is unavailable and is not substituted or
+  relabeled by this workflow;
 - preprocessing: `BraTSAxialSliceDataset` nonzero per-modality z-score and
   overlapping WT/TC/ET targets;
 - inference: raw logits, `model.eval()`, `torch.inference_mode()`, CUDA AMP by
@@ -25,6 +30,24 @@ The protocol is intentionally one-time and frozen:
 The script verifies that the checkpoint metadata contains the complete original
 train and validation patient sets, says that test data were not loaded, and is
 disjoint from the manifest test set. It never generates a replacement split.
+
+## Epoch 8 held-out execution provenance
+
+The one-time held-out evaluation was executed from Git base commit
+`99a5a2362cf7bf130e30f9b069e6564ddbe8d25a` while the recovered-checkpoint
+changes in this branch were still uncommitted. Therefore, the result JSON's
+`repository_commit` field identifies the base `HEAD`, not a claim that the
+executed script was identical to that commit. The exact executed
+`scripts/ws1_evaluate_heldout.py` bytes had SHA-256
+`259e08922683fa77ef80e4d6c2a8e2cd732ef7f7ea58dcf38faff906b435abdf`.
+
+The immutable aggregate result file had SHA-256
+`15de17e9090a4f5f9b7505aab9eb9689d27ba45e75b07eeadb61884b94b15c77`.
+It records 188 patients and 29,140 axial slices, with Dice scores WT
+`0.8759597401566107`, TC `0.854868225946759`, ET
+`0.7716571681247674`, and Macro `0.834161711409379`. It was produced on CPU
+with AMP disabled. No rerun or metric rewriting was used to correct the
+provenance record.
 
 ## Google Colab setup
 
@@ -54,7 +77,7 @@ directory; the script refuses to overwrite one that already exists.
   --model-config configs/dinov3_vitb16_brats.json \
   --dinov3-repo /content/dinov3 \
   --dinov3-checkpoint /content/drive/MyDrive/CAP6411/checkpoints/dinov3_vitb16_pretrain_lvd1689m-73cec8be.pth \
-  --trained-checkpoint /content/drive/MyDrive/CAP6411/checkpoints/full_cohort/dinov3_vitb16_brats_full_cohort/best.pt \
+  --trained-checkpoint /content/drive/MyDrive/CAP6411/checkpoints/full_cohort/dinov3_vitb16_brats_full_cohort/last.pt \
   --output-dir /content/drive/MyDrive/CAP6411/final_test_epoch8_aggregate \
   --batch-size 16 \
   --device cuda \

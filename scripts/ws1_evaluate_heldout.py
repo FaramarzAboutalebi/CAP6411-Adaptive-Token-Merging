@@ -28,14 +28,25 @@ from cap6411_atm.training.metrics import StreamingDice
 
 
 EXPECTED_CHECKPOINT_SHA256 = (
+    "fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec"
+)
+EXPECTED_CHECKPOINT_SIZE = 358743595
+MISSING_BEST_CHECKPOINT_SHA256 = (
     "f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60"
 )
+EXPECTED_CHECKPOINT_ROLE = "recovered_epoch8_last"
 EXPECTED_COUNTS = {"train": 876, "validation": 187, "test": 188}
 EXPECTED_SEED = 42
 EXPECTED_EPOCHS = 8
 EXPECTED_THRESHOLD = 0.5
 EXPECTED_DEPTH = 155
 FINAL_TEST_CONFIRMATION = "evaluate-the-untouched-188-patient-test-split"
+EXPECTED_FINAL_VALIDATION = {
+    "WT": 0.8788256492784942,
+    "TC": 0.8833396650141636,
+    "ET": 0.7700261015796215,
+    "macro_dice": 0.8440638052907596,
+}
 
 
 def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024) -> str:
@@ -44,6 +55,30 @@ def sha256_file(path: str | Path, chunk_size: int = 8 * 1024 * 1024) -> str:
         for chunk in iter(lambda: handle.read(chunk_size), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def verify_checkpoint_file(
+    path: str | Path,
+    *,
+    expected_sha256: str = EXPECTED_CHECKPOINT_SHA256,
+    expected_size: int = EXPECTED_CHECKPOINT_SIZE,
+) -> str:
+    """Verify the recovered Epoch 8 file before deserializing it."""
+
+    checkpoint_path = Path(path)
+    actual_size = checkpoint_path.stat().st_size
+    if actual_size != expected_size:
+        raise RuntimeError(
+            f"recovered Epoch 8 last.pt size mismatch: expected {expected_size}, "
+            f"received {actual_size}"
+        )
+    actual_sha256 = sha256_file(checkpoint_path)
+    if actual_sha256 != expected_sha256:
+        raise RuntimeError(
+            f"recovered Epoch 8 last.pt SHA-256 mismatch: expected {expected_sha256}, "
+            f"received {actual_sha256}"
+        )
+    return actual_sha256
 
 
 def load_torch_checkpoint(path: str | Path) -> dict[str, Any]:
@@ -62,6 +97,40 @@ def _normal(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [_normal(item) for item in value]
     return value
+
+
+def verify_model_state_structure(model_state: Any) -> dict[str, Any]:
+    """Reject metadata-only or malformed checkpoints before model construction."""
+
+    if not isinstance(model_state, Mapping) or not model_state:
+        raise ValueError("checkpoint model_state must be a non-empty mapping")
+    expected_shapes = {
+        "adapter.projection.weight": (3, 4, 1, 1),
+        "adapter.projection.bias": (3,),
+        "encoder.backbone.cls_token": (1, 1, 768),
+        "encoder.backbone.storage_tokens": (1, 4, 768),
+        "decoder.lateral.0.weight": (128, 768, 1, 1),
+        "decoder.prediction.weight": (3, 32, 1, 1),
+        "decoder.prediction.bias": (3,),
+    }
+    for name, expected_shape in expected_shapes.items():
+        value = model_state.get(name)
+        if not isinstance(value, torch.Tensor):
+            raise ValueError(f"checkpoint model_state is missing tensor {name!r}")
+        if tuple(value.shape) != expected_shape:
+            raise ValueError(
+                f"checkpoint tensor {name!r} has shape {tuple(value.shape)}, "
+                f"expected {expected_shape}"
+            )
+    tensors = [value for value in model_state.values() if isinstance(value, torch.Tensor)]
+    if len(tensors) != len(model_state):
+        raise ValueError("checkpoint model_state contains non-tensor values")
+    if any(not torch.isfinite(value).all() for value in tensors if value.is_floating_point()):
+        raise ValueError("checkpoint model_state contains non-finite values")
+    return {
+        "tensor_count": len(tensors),
+        "parameter_and_buffer_elements": sum(value.numel() for value in tensors),
+    }
 
 
 def verify_frozen_protocol(
@@ -106,6 +175,18 @@ def verify_frozen_protocol(
         )
     if _normal(checkpoint["model_config"]) != _normal(asdict(model_config)):
         raise ValueError("checkpoint model configuration does not match --model-config")
+    if float(checkpoint.get("best_macro_dice", float("nan"))) != EXPECTED_FINAL_VALIDATION["macro_dice"]:
+        raise ValueError("checkpoint best validation Macro Dice is not the verified Epoch 8 value")
+    final_record = history[-1]
+    final_validation = final_record.get("validation", {})
+    if int(final_record.get("epoch", -1)) != EXPECTED_EPOCHS - 1:
+        raise ValueError("checkpoint final history record is not epoch index 7")
+    for region in ("WT", "TC", "ET"):
+        if float(final_validation.get("dice", {}).get(region, float("nan"))) != EXPECTED_FINAL_VALIDATION[region]:
+            raise ValueError(f"checkpoint final {region} Dice is not the verified Epoch 8 value")
+    if float(final_validation.get("macro_dice", float("nan"))) != EXPECTED_FINAL_VALIDATION["macro_dice"]:
+        raise ValueError("checkpoint final Macro Dice is not the verified Epoch 8 value")
+    state_summary = verify_model_state_structure(checkpoint["model_state"])
 
     train_ids = tuple(metadata.get("train_patients", ()))
     validation_ids = tuple(metadata.get("validation_patients", ()))
@@ -122,6 +203,10 @@ def verify_frozen_protocol(
         "patient_counts": dict(EXPECTED_COUNTS),
         "split_validation": split_validation,
         "checkpoint_completed_epochs": completed_epochs,
+        "checkpoint_role": EXPECTED_CHECKPOINT_ROLE,
+        "missing_best_checkpoint_sha256": MISSING_BEST_CHECKPOINT_SHA256,
+        "final_validation": dict(EXPECTED_FINAL_VALIDATION),
+        "model_state": state_summary,
         "checkpoint_test_split_loaded": False,
         "threshold": EXPECTED_THRESHOLD,
         "aggregation": "cohort-global voxel-count Dice via StreamingDice",
@@ -242,12 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         if not path.exists():
             raise FileNotFoundError(path)
 
-    checkpoint_hash = sha256_file(args.trained_checkpoint)
-    if checkpoint_hash != EXPECTED_CHECKPOINT_SHA256:
-        raise RuntimeError(
-            f"Epoch 8 checkpoint SHA-256 mismatch: expected {EXPECTED_CHECKPOINT_SHA256}, "
-            f"received {checkpoint_hash}"
-        )
+    checkpoint_hash = verify_checkpoint_file(args.trained_checkpoint)
     checkpoint = load_torch_checkpoint(args.trained_checkpoint)
     manifest = load_json_manifest(args.manifest)
     config = DINOv3SegmentationConfig.from_json(args.model_config)
@@ -311,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
             "repository_commit": _git_head(args.repo_root.resolve()),
             "checkpoint_sha256": checkpoint_hash,
             "checkpoint_filename": args.trained_checkpoint.name,
+            "checkpoint_role": EXPECTED_CHECKPOINT_ROLE,
+            "missing_best_checkpoint_sha256": MISSING_BEST_CHECKPOINT_SHA256,
             "manifest_sha256": sha256_file(args.manifest),
             "manifest_filename": args.manifest.name,
             "archive_filename": args.archive.name,
