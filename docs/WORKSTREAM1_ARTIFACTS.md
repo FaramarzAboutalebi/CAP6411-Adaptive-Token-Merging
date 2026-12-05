@@ -74,14 +74,20 @@ Official references:
 - BraTS data access must be obtained through the challenge's authorized
   distribution channel; the dataset and patient files are never part of this
   package: <https://www.synapse.org/Synapse:syn51156910/wiki/627000> and
-  <https://www.synapse.org/Synapse:syn51514105>.
+  <https://www.synapse.org/Synapse:syn51514132>.
 
-BraTS 2023 GLI access is governed by the post-challenge terms displayed by
-Synapse. The public project page does not expose a single standalone Creative
-Commons identifier for this controlled archive, so this repository does not
-assign one. Accepting access requires following the organizer's citation rules;
-identify the data as obtained through the BraTS Challenge, Synapse ID
-`syn51156910`, and cite the required flagship and challenge-specific papers.
+The authenticated BraTS 2023 Data Terms and Conditions apply
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) to the BraTS
+2023 data. Use is restricted to noncommercial purposes and requires appropriate
+attribution and the required flagship and challenge-specific publications.
+Authorized users must independently obtain the data through Synapse and accept
+its access conditions. The dataset license does not automatically apply to this
+repository's independently authored source code or official DINOv3 pretrained
+weights. Synapse's general controlled-data access and redistribution rules may
+require separate consideration and are not superseded by this summary.
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 ## Load the artifact
 

@@ -312,17 +312,22 @@ downloading the BraTS-GLI files:
 - BraTS 2023 challenge: <https://www.synapse.org/Synapse:syn51156910/challenge/>
 - Post-challenge terms and access information:
   <https://www.synapse.org/Synapse:syn51156910/wiki/627000>
-- Controlled BraTS-GLI folder: <https://www.synapse.org/Synapse:syn51514105>
+- Controlled training archive: <https://www.synapse.org/Synapse:syn51514132>
 
-Use is governed by the terms presented by Synapse at access time, including the
-required BraTS flagship and challenge-specific citations. The public Synapse
-page does not state a single standalone Creative Commons identifier for this
-controlled 2023 GLI archive, so this repository does not assign one. Access does
-not authorize copying MRI volumes, masks, archives, or patient-level manifests
-into this public repository. Publications should include the organizer-requested
-source statement: “Data used in this publication were obtained as part of the
-Brain Tumor Segmentation (BraTS) Challenge project through Synapse ID:
-syn51156910.”
+The authenticated BraTS 2023 Data Terms and Conditions apply the
+[Creative Commons Attribution-NonCommercial 4.0 International license](https://creativecommons.org/licenses/by-nc/4.0/)
+(CC BY-NC 4.0) to the BraTS 2023 data. Use is restricted to noncommercial
+purposes and requires appropriate attribution plus the required BraTS flagship
+and challenge-specific citations. Every user must obtain the data independently
+through Synapse and accept the access conditions. The dataset license does not
+automatically license this repository's independently authored source code or
+Meta's official DINOv3 pretrained weights. Synapse's general controlled-data
+access and redistribution restrictions may impose additional obligations, so
+access should not be treated as blanket permission to publish MRI volumes,
+masks, archives, or patient-level manifests. Publications should include:
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 For a local editable setup, create and activate a virtual environment, then run:
 

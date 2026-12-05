@@ -283,15 +283,21 @@ before downloading from the controlled BraTS-GLI folder:
 
 - <https://www.synapse.org/Synapse:syn51156910/challenge/>
 - <https://www.synapse.org/Synapse:syn51156910/wiki/627000>
-- <https://www.synapse.org/Synapse:syn51514105>
+- <https://www.synapse.org/Synapse:syn51514132>
 
-The applicable license and use conditions are the terms displayed by Synapse at
-access time. The public project page does not expose a single standalone
-Creative Commons identifier for the controlled 2023 GLI archive, so none is
-asserted here. Do not redistribute MRI volumes, masks, archives, or manifests.
-Always cite the flagship and challenge-specific manuscripts required by the
-organizers and identify the source as the BraTS Challenge, Synapse ID
-`syn51156910`.
+The authenticated BraTS 2023 Data Terms and Conditions apply
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) to the BraTS
+2023 data: use is noncommercial and requires attribution and the organizer's
+required flagship and challenge-specific citations. Authorized users must
+independently obtain the data through Synapse and accept its access conditions.
+This dataset license does not automatically apply to independently authored
+repository source code or official DINOv3 pretrained weights. Synapse's general
+controlled-data access and redistribution restrictions may require separate
+consideration; do not redistribute MRI volumes, masks, archives, or manifests.
+Use the required attribution statement:
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 To load an authorized trained checkpoint, construct the official backbone with
 `build_pretrained_brats_dinov3(...)`, then restore the strict model state:
