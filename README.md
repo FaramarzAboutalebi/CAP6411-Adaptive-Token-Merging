@@ -29,11 +29,13 @@ official DINOv3 ViT-B/16 encoder, a trainable four-to-three-channel MRI
 adapter, and a lightweight WT/TC/ET segmentation decoder.
 
 **Current status:** Dataset inspection, patient-level splitting, preprocessing,
-the DINOv3 segmentation baseline, checkpoint resume, and two full-cohort
-training epochs are complete. The best completed full-cohort validation Macro
-Dice is **0.819175669195643** on the 187-patient validation split. This is
-validation performance, not independent-test performance; the 188-patient test
-split remains isolated and unevaluated. Adaptive token merging is complete: **BALM** (boundary-aware local merging,
+the DINOv3 segmentation baseline, checkpoint resume, and eight full-cohort
+training epochs are complete. The final Workstream 1 baseline reached validation
+Dice of **0.8788256492784942 WT**, **0.8833396650141636 TC**, and
+**0.7700261015796215 ET**, for Macro Dice **0.8440638052907596** on the
+187-patient validation split. This is validation performance, not
+independent-test performance; the 188-patient test split remains isolated and
+unevaluated. Adaptive token merging is complete: **BALM** (boundary-aware local merging,
 [`docs/BALM.md`](docs/BALM.md)) keeps the full model's validation Macro Dice
 (0.8195 vs 0.8196) with 100 of 225 encoder tokens at 1.44× measured speed, and beats
 lowering the input resolution at every matched latency (+0.05 to +0.09 Dice,
@@ -277,14 +279,55 @@ documented in:
 - [`notebooks/CAP6411_Workstream1_Setup.ipynb`](notebooks/CAP6411_Workstream1_Setup.ipynb)
 
 The notebook preserves the original experiment, debugging, training, and
-checkpoint-resume history. Direct MRI figure payloads, credentials, weights,
-and dataset binaries are not included. Authorized teammates must obtain BraTS,
-the gated DINOv3 backbone, and restricted trained artifacts through the
-documented access process.
+checkpoint-resume history, including saved textual outputs and aggregate plots.
+It does not embed raw MRI or ground-truth image payloads, credentials, weights,
+or dataset binaries. Authorized teammates must obtain BraTS, the gated DINOv3
+backbone, and restricted trained artifacts through the documented access
+process.
 
-The two-epoch full-cohort baseline reached validation Macro Dice
-`0.819175669195643`. This is the selected validation result, not an independent
-test result.
+The final eight-epoch Workstream 1 baseline reached validation Macro Dice
+`0.8440638052907596` (WT `0.8788256492784942`, TC `0.8833396650141636`, ET
+`0.7700261015796215`). Its recorded `best.pt` SHA-256 is
+`f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60`.
+The checked-in storage-safe configuration starts with one epoch; the notebook
+records the guarded runtime override and checkpoint resumes that raised the
+total target to eight epochs. The private final checkpoint is available to
+authorized team members through the restricted team Google Drive folder and is
+not distributed by this repository.
+
+Downstream WS2–WS4 and BALM measurements used the earlier Epoch 2
+adapter/decoder artifact (validation Macro Dice `0.819175669195643`), not the
+final Epoch 8 checkpoint. Those historical results remain valid for the
+checkpoint they identify and have not been relabeled as Epoch 8 results.
+
+### BraTS 2023 GLI access and attribution
+
+The MRI data come from the BraTS 2023 Adult Glioma challenge, Synapse project
+`syn51156910`; the training archive is in the controlled BraTS-GLI distribution
+(`syn51514105`, training file `syn51514132`). The data are not redistributed
+here. Researchers must register with Synapse, open the official BraTS 2023 data
+folder, request access, and accept the applicable post-challenge terms before
+downloading the BraTS-GLI files:
+
+- BraTS 2023 challenge: <https://www.synapse.org/Synapse:syn51156910/challenge/>
+- Post-challenge terms and access information:
+  <https://www.synapse.org/Synapse:syn51156910/wiki/627000>
+- Controlled training archive: <https://www.synapse.org/Synapse:syn51514132>
+
+The authenticated BraTS 2023 Data Terms and Conditions apply the
+[Creative Commons Attribution-NonCommercial 4.0 International license](https://creativecommons.org/licenses/by-nc/4.0/)
+(CC BY-NC 4.0) to the BraTS 2023 data. Use is restricted to noncommercial
+purposes and requires appropriate attribution plus the required BraTS flagship
+and challenge-specific citations. Every user must obtain the data independently
+through Synapse and accept the access conditions. The dataset license does not
+automatically license this repository's independently authored source code or
+Meta's official DINOv3 pretrained weights. Synapse's general controlled-data
+access and redistribution restrictions may impose additional obligations, so
+access should not be treated as blanket permission to publish MRI volumes,
+masks, archives, or patient-level manifests. Publications should include:
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 For a local editable setup, create and activate a virtual environment, then run:
 
@@ -372,6 +415,8 @@ Cross-slice token reuse and advanced image-guided unmerging are optional extensi
 - Siméoni et al., *DINOv3*, 2025. https://arxiv.org/abs/2508.10104
 - *StructSAM: Structure- and Spectrum-Preserving Token Merging for Segment Anything Models*, 2026. https://arxiv.org/abs/2603.07307
 - Menze et al., *The Multimodal Brain Tumor Image Segmentation Benchmark (BRATS)*, IEEE TMI, 2015.
+- Baid et al., *The RSNA-ASNR-MICCAI BraTS 2021 Benchmark on Brain Tumor Segmentation and Radiogenomic Classification*, 2021. https://arxiv.org/abs/2107.02314
+- BraTS 2023 Challenge, Synapse ID `syn51156910`: https://www.synapse.org/Synapse:syn51156910/challenge/
 
 ## Team Coordination
 
