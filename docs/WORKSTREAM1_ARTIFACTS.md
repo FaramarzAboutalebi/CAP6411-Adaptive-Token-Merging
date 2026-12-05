@@ -2,6 +2,9 @@
 
 ## Recommended artifact
 
+This section describes the historical **Epoch 2** artifact used by WS2, WS3,
+WS4, and BALM. It is not the final eight-epoch Workstream 1 checkpoint.
+
 Use `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` for teammate integration.
 It is an inference-only export from the best checkpoint after two full-cohort
 epochs. It contains 27 CPU tensors (the trained MRI adapter and segmentation
@@ -31,6 +34,23 @@ The artifact records these full-validation results:
 These are global voxel-count Dice values on the 187-patient validation split,
 not test results. The isolated test split remains unevaluated.
 
+## Final Epoch 8 checkpoint
+
+The final Workstream 1 baseline completed eight full-cohort epochs and recorded
+validation Dice of WT `0.8788256492784942`, TC `0.8833396650141636`, ET
+`0.7700261015796215`, and Macro `0.8440638052907596`. The finalized notebook
+records this SHA-256 for the final `best.pt` checkpoint:
+
+```text
+f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60
+```
+
+The full checkpoint is available only to authorized team members through the
+restricted team Google Drive folder. It is not committed or publicly linked.
+No Epoch 8 adapter/decoder artifact is designated here as the downstream
+integration artifact. Existing WS2–WS4 and BALM results continue to refer to the
+Epoch 2 artifact above and must not be relabeled as Epoch 8 measurements.
+
 ## Access and licensing boundary
 
 The official DINOv3 code and weights use Meta's DINOv3 License. Authorized
@@ -53,7 +73,15 @@ Official references:
   <https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m>
 - BraTS data access must be obtained through the challenge's authorized
   distribution channel; the dataset and patient files are never part of this
-  package.
+  package: <https://www.synapse.org/Synapse:syn51156910/wiki/627000> and
+  <https://www.synapse.org/Synapse:syn51514105>.
+
+BraTS 2023 GLI access is governed by the post-challenge terms displayed by
+Synapse. The public project page does not expose a single standalone Creative
+Commons identifier for this controlled archive, so this repository does not
+assign one. Accepting access requires following the organizer's citation rules;
+identify the data as obtained through the BraTS Challenge, Synapse ID
+`syn51156910`, and cite the required flagship and challenge-specific papers.
 
 ## Load the artifact
 
