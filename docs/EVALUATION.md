@@ -132,8 +132,10 @@ On an RTX 4080 the full baseline run takes about 22 minutes, mostly CPU metric t
 
 ## Baseline results (validation, n = 187)
 
-Frozen DINOv3 ViT-B/16 + Workstream 1 adapter/decoder after 6 epochs (`best.pt` of the
-8-epoch run, selected on validation Dice; see
+Frozen DINOv3 ViT-B/16 + Workstream 1 adapter/decoder after 6 epochs (an intermediate
+`best.pt` of the 8-epoch run, selected on validation Dice; not the final 8-epoch
+baseline, whose separate held-out test result is in
+[`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md); see
 [`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md)), threshold 0.5. The pooled
 Macro Dice is **0.835182**, which reproduces Workstream 1's recorded 0.835182. Because the
 checkpoint was selected on this split, these numbers are slightly optimistic. (The

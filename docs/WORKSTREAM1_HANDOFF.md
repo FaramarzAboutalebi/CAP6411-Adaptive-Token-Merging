@@ -6,12 +6,14 @@ Workstream 1 provides a reproducible 2D axial BraTS 2023 Adult Glioma
 segmentation baseline built around a frozen official DINOv3 ViT-B/16 encoder.
 The data inspection, patient splitting, preprocessing, dataset, model, training,
 checkpointing, and validation-metric interfaces are implemented in this
-repository. Two pilot experiments and two full-cohort epochs have been
+repository. Two pilot experiments and eight full-cohort epochs have been
 completed in Google Colab; their validation results are recorded below.
 
-This is a **validation handoff**, not an independent-test result. Validation
-was used for checkpoint selection, and the isolated test split has not been
-evaluated.
+This is primarily a **validation handoff**. Validation was used for checkpoint
+selection. The final Epoch 8 checkpoint was afterwards evaluated once on the
+188-patient held-out test split (Macro Dice 0.834162); see
+`docs/WORKSTREAM1_HELDOUT_EVALUATION.md`. No other checkpoint has been
+evaluated on the test split.
 
 ## 1. Dataset and target contract
 
@@ -196,7 +198,10 @@ validation patient, false-positive ET pixels decreased from 52,011 to 17,878:
 The full-cohort run used the official frozen DINOv3 ViT-B/16 backbone, trainable
 MRI adapter and decoder, batch size 2, AdamW, CUDA AMP, and persistent disk
 caching disabled. It trained on all 876 training patients and validated on all
-187 validation patients. Two epochs completed.
+187 validation patients. Eight epochs completed. The checked-in storage-safe
+configuration intentionally starts with a one-epoch target. The finalized
+notebook records the runtime overrides and checkpoint resumes that raised the
+total target to eight without rewriting the original configuration.
 
 | Validation metric | Epoch 1 | Epoch 2 |
 |---|---:|---:|
@@ -206,8 +211,38 @@ caching disabled. It trained on all 876 training patients and validated on all
 | Macro Dice | 0.79412342 | 0.81917567 |
 
 These are global thresholded **validation** Dice values from the repository's
-`StreamingDice` implementation. They are not test results. The 188-patient test
-split remains isolated and unevaluated.
+`StreamingDice` implementation. They are not test results.
+
+The table above is preserved as the historical Epoch 1–2 record. The final
+eight-epoch Workstream 1 baseline reached:
+
+| Validation metric | Epoch 8 final baseline |
+|---|---:|
+| WT Dice | 0.8788256492784942 |
+| TC Dice | 0.8833396650141636 |
+| ET Dice | 0.7700261015796215 |
+| Macro Dice | 0.8440638052907596 |
+
+The finalized notebook records the final `best.pt` SHA-256 as
+`f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60`.
+This is a recorded Colab verification output; GitHub does not contain the
+checkpoint and cannot independently re-hash it. That byte-identical file is
+unavailable; the recovered `last.pt` of the same final epoch (SHA-256
+`fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec`) is held by
+authorized team members and is the checkpoint used for the held-out evaluation.
+
+**Checkpoint boundary:** No downstream experiment used the Epoch 8 checkpoint.
+
+| Results | Checkpoint | Validation Macro Dice |
+|---|---|---:|
+| Workstream 1 final baseline and held-out test | Epoch 8 (8 completed epochs) | 0.844064 |
+| Current BALM and Workstream 4 results | Epoch 6 (epoch index 5, an intermediate `best.pt` of the same run) | 0.835182 |
+| Original WS2/WS3 integration; earlier BALM/WS4 results (superseded) | Epoch 2 | 0.819176 |
+
+The Epoch 6 checkpoint was the only trained checkpoint available to the
+BALM/WS4 workstream when those experiments were run. Their metrics must remain
+labeled with the checkpoint they used unless the experiments are rerun on
+Epoch 8.
 
 Trained checkpoints are not distributed through GitHub. The recommended team
 artifact is the sanitized adapter/decoder-only export documented in
@@ -246,8 +281,33 @@ and keep the ZIP and patient manifest outside the repository.
 The sanitized notebook
 `notebooks/CAP6411_Workstream1_Setup.ipynb` provides executable, guarded cells
 for configuring local private paths, loading the dataset and authorized
-weights, running validation, and resuming training. It contains no saved output
-or private path.
+weights, running validation, and resuming training. It retains saved textual
+outputs and aggregate scientific plots as research evidence. It contains no raw
+BraTS MRI or ground-truth image payload, credential, weight tensor, checkpoint
+binary, or dataset archive. Colab and restricted-storage path strings remain as
+reproducibility context; they are not access credentials.
+
+BraTS 2023 GLI is controlled-access data. Register with Synapse, request access
+through the official BraTS 2023 data area, and accept the post-challenge terms
+before downloading from the controlled BraTS-GLI folder:
+
+- <https://www.synapse.org/Synapse:syn51156910/challenge/>
+- <https://www.synapse.org/Synapse:syn51156910/wiki/627000>
+- <https://www.synapse.org/Synapse:syn51514132>
+
+The authenticated BraTS 2023 Data Terms and Conditions apply
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) to the BraTS
+2023 data: use is noncommercial and requires attribution and the organizer's
+required flagship and challenge-specific citations. Authorized users must
+independently obtain the data through Synapse and accept its access conditions.
+This dataset license does not automatically apply to independently authored
+repository source code or official DINOv3 pretrained weights. Synapse's general
+controlled-data access and redistribution restrictions may require separate
+consideration; do not redistribute MRI volumes, masks, archives, or manifests.
+Use the required attribution statement:
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 To load an authorized trained checkpoint, construct the official backbone with
 `build_pretrained_brats_dinov3(...)`, then restore the strict model state:
@@ -314,9 +374,11 @@ private checkpoint.
 
 ## 7. Adaptive token-merging integration guidance
 
-There is currently no merger or reconstructor implementation:
-`src/cap6411_atm/merging/__init__.py` is a placeholder. Do not invent an
-existing callable interface or claim acceleration yet.
+Token merging and reconstruction are now implemented and integrated with the
+frozen DINOv3 encoder; see `docs/TOKEN_MERGING_INTEGRATION.md` and
+`docs/BALM.md`. The original integration used the Epoch 2 Workstream 1
+artifact, and the current BALM results use the Epoch 6 artifact. This handoff
+does not transfer their measurements to the final Epoch 8 baseline.
 
 The baseline deliberately exposes two model boundaries:
 
@@ -327,22 +389,22 @@ logits = model.decode_features(features)
 
 `extract_features` returns four dense `[B, 768, 15, 15]` maps from blocks
 2, 5, 8, and 11. `decode_features` requires four maps with exactly those dense
-shapes. A future token-merging path must therefore reconstruct all 225 spatial
+shapes. The integrated token-merging path reconstructs all 225 spatial
 positions in original row-major order before calling the current decoder.
 
-Recommended minimum future contract:
+The implemented standalone merge/reconstruction contract is:
 
 ```text
 merged, state = merger(patch_tokens [B, 225, 768], grid_size=(15, 15))
 dense = reconstructor(merged [B, M, 768], state)  # [B, 225, 768]
 ```
 
-The state must be per sample and retain the original grid, original-to-merged
+The state is per sample and retains the original grid, original-to-merged
 assignments, aggregation weights/token sizes, and spatial coordinates. Protect
 the one class token and four storage tokens from spatial merging; derive the
 special-token offset from the backbone rather than hard-coding five.
 
-Required integration checks include:
+Integration tests cover:
 
 - zero merge ratio reproduces the unmerged baseline numerically;
 - reconstruction restores 225 tokens in row-major order;
@@ -351,24 +413,24 @@ Required integration checks include:
 - every feature tap has defined merge/reconstruction semantics; and
 - comparisons use the same preprocessing, patient IDs, threshold, and metric.
 
-Post-encoder merging occurs after all 12 transformer blocks and therefore
-cannot accelerate the DINOv3 encoder. True encoder acceleration requires
-inter-block merging, a block-level wrapper, and a defensible treatment of
-DINOv3 rotary spatial positions for merged regions. The unmodified
-`get_intermediate_layers` path does not provide that functionality.
+Standalone post-encoder merging cannot accelerate DINOv3. The integrated WS2
+path instead merges between encoder blocks, protects class/storage tokens,
+recomputes rotary positions from merged spatial centroids, and reconstructs the
+dense feature taps. See the integration documentation and tests for the exact
+supported configurations and verification boundary.
 
 ## 8. Limitations and claims boundary
 
-- Two full-cohort epochs completed, but this remains an early baseline rather
-  than a converged training study.
+- Eight full-cohort epochs completed. This is the final Workstream 1 training
+  record, but it is not by itself evidence of convergence.
 - Validation data was used for checkpoint selection and model-development
   comparisons.
 - The fair comparison reused the same eight validation patients; it is not an
   independent evaluation.
-- The isolated 188-patient test split has not been evaluated and must remain
-  untouched until the final model and evaluation protocol are fixed.
-- The results do not establish independent-test or external-dataset
-  generalization.
+- The 188-patient test split was evaluated once, with the final Epoch 8
+  checkpoint and a frozen protocol. It must not be used for further model or
+  threshold selection.
+- One held-out split does not establish external-dataset generalization.
 - The repository's `StreamingDice` implementation computes global thresholded
   Dice, not patient-averaged Dice. The pilot table should retain its supplied
   provenance unless it is recomputed from the saved checkpoints with the
@@ -376,9 +438,12 @@ DINOv3 rotary spatial positions for merged regions. The unmodified
 - The model uses 2D axial slices and does not model through-plane context.
 - Independent WT/TC/ET heads do not guarantee nested predictions.
 - Patch-16 features may limit small-lesion and boundary accuracy, especially ET.
-- No adaptive token-merging speedup or accuracy claim has yet been established.
+- Adaptive token-merging results are documented separately and were measured
+  with the Epoch 6 artifact (earlier with Epoch 2), not this final Epoch 8
+  baseline.
 
 Any presentation or report must label the pilot comparison as a
-**same-eight-patient validation comparison** and the full-cohort table as
-**187-patient validation results after two epochs**. Neither is a final
-test-qualified result.
+**same-eight-patient validation comparison** and the full-cohort tables as
+**187-patient validation results**, with the Epoch 2, Epoch 6 and Epoch 8
+checkpoints identified explicitly. Only the Epoch 8 held-out result is a
+test result.

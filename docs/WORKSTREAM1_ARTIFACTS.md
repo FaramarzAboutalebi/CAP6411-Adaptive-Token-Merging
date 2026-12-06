@@ -1,10 +1,45 @@
 # Workstream 1 model artifacts
 
-## Final-results artifact (6 completed epochs)
+Three checkpoints of the same full-cohort run (seed 42, 876/187/188 split) are
+in use. Each reported result belongs to exactly one of them:
 
-The final BALM results ([`BALM.md`](BALM.md)) use an inference-only export of
-`best.pt` from the continued full-cohort run (same seed and split as the epoch-2
-run, configured for 8 epochs). `best.pt` holds epoch index 5, i.e. 6 completed
+| Checkpoint | Validation Macro Dice | Used for |
+|---|---:|---|
+| 8 completed epochs (final WS1 baseline) | 0.844064 | Workstream 1 final validation and the one-time held-out test evaluation |
+| 6 completed epochs (epoch index 5) | 0.835182 | all current BALM and Workstream 4 results |
+| 2 completed epochs | 0.819176 | original WS2/WS3 integration and the superseded earlier BALM/WS4 results |
+
+The 6-epoch checkpoint was the only trained checkpoint available to the
+BALM/WS4 workstream when those experiments were run. BALM and WS4 have **not**
+been rerun on the final 8-epoch checkpoint, so their numbers must not be
+reported as 8-epoch results or placed beside the 8-epoch test result.
+
+## Final Epoch 8 checkpoint (Workstream 1 baseline)
+
+The final Workstream 1 baseline completed eight full-cohort epochs and recorded
+validation Dice of WT `0.8788256492784942`, TC `0.8833396650141636`, ET
+`0.7700261015796215`, and Macro `0.8440638052907596`. The finalized notebook
+records this SHA-256 for the final `best.pt` checkpoint:
+
+```text
+f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60
+```
+
+That byte-identical `best.pt` is unavailable. The held-out evaluation
+([`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md)) uses
+the recovered `last.pt` from the same final epoch (SHA-256
+`fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec`), whose
+stored best validation Macro Dice equals the epoch-8 value. It gave test Macro
+Dice 0.834162 (WT 0.875960, TC 0.854868, ET 0.771657) on the 188 held-out
+patients. The full checkpoint is available only to authorized team members and
+is not committed or publicly linked. No Epoch 8 adapter/decoder artifact has
+been exported for downstream use.
+
+## Epoch 6 artifact (BALM and Workstream 4 results)
+
+The BALM results ([`BALM.md`](BALM.md)) and the Workstream 4 evaluation use an
+inference-only export of an intermediate `best.pt` of the same run, saved
+before epochs 7–8 had finished. It holds epoch index 5, i.e. 6 completed
 epochs, selected by validation Macro Dice. Export it with the same tool:
 
 ```bash
@@ -27,13 +62,17 @@ Source full-checkpoint SHA-256 (best.pt, 358,742,443 bytes):
 
 The Workstream 4 evaluation reproduces this Macro Dice exactly (0.8352 raw;
 0.8346 after the A1 clean-up rule). Because the checkpoint was selected on the
-validation split, its validation score is slightly optimistic; the test split
-remains unevaluated.
+validation split, its validation score is slightly optimistic. This checkpoint
+has not been evaluated on the test split.
 
-## Epoch-2 artifact (earlier results)
+## Epoch 2 artifact (original integration, superseded results)
 
-Use `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` for teammate integration.
-It is an inference-only export from the best checkpoint after two full-cohort
+This section describes the historical **Epoch 2** artifact used for the
+original WS2/WS3 integration and for the earlier BALM/WS4 results, which the
+Epoch 6 results above supersede. It is neither the final eight-epoch checkpoint
+nor the checkpoint behind the current BALM results.
+
+`dinov3_vitb16_brats_epoch2_adapter_decoder.pt` is an inference-only export from the best checkpoint after two full-cohort
 epochs. It contains 27 CPU tensors (the trained MRI adapter and segmentation
 decoder only) plus sanitized model and validation metadata.
 
@@ -59,7 +98,7 @@ The artifact records these full-validation results:
 | Macro | 0.81917567 |
 
 These are global voxel-count Dice values on the 187-patient validation split,
-not test results. The isolated test split remains unevaluated.
+not test results. This checkpoint has not been evaluated on the test split.
 
 ## Access and licensing boundary
 
@@ -83,7 +122,21 @@ Official references:
   <https://huggingface.co/facebook/dinov3-vitb16-pretrain-lvd1689m>
 - BraTS data access must be obtained through the challenge's authorized
   distribution channel; the dataset and patient files are never part of this
-  package.
+  package: <https://www.synapse.org/Synapse:syn51156910/wiki/627000> and
+  <https://www.synapse.org/Synapse:syn51514132>.
+
+The authenticated BraTS 2023 Data Terms and Conditions apply
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) to the BraTS
+2023 data. Use is restricted to noncommercial purposes and requires appropriate
+attribution and the required flagship and challenge-specific publications.
+Authorized users must independently obtain the data through Synapse and accept
+its access conditions. The dataset license does not automatically apply to this
+repository's independently authored source code or official DINOv3 pretrained
+weights. Synapse's general controlled-data access and redistribution rules may
+require separate consideration and are not superseded by this summary.
+
+> Data used in this publication were obtained as part of the Brain Tumor
+> Segmentation (BraTS) Challenge project through Synapse ID: syn51156910.
 
 ## Load the artifact
 

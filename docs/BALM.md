@@ -7,12 +7,19 @@ boundaries and thin structures. Stretch: light fine-tuning to recover accuracy;
 temporal token reuse.
 
 **Result (187 validation patients, all slices, measured on one GPU, Workstream 1
-checkpoint after 6 epochs):** BALM keeps the full model's Macro Dice (0.8347 vs 0.8346)
+checkpoint after 6 epochs, not the final 8-epoch baseline):** BALM keeps the full model's Macro Dice (0.8347 vs 0.8346)
 with **100 of 225 tokens at 1.45× the speed**, and loses 0.006 at 1.63×. At every
 matched latency from 24 ms upward it beats lowering the resolution by 0.075–0.13 Dice,
 for 146–186 of 187 patients per tumor region (Holm-adjusted Wilcoxon p < 1e-4). Errors
 inside tumor-boundary tokens stay at the full model's level (10.8% for both); lower
-resolution raises them to 18–21%. The test split is untouched.
+resolution raises them to 18–21%. BALM was never evaluated on the test split.
+
+> **Checkpoint note.** All results here use the intermediate 6-epoch Workstream 1
+> checkpoint (validation Macro Dice 0.8352), the only trained checkpoint available
+> to this workstream when the experiments ran. The final Workstream 1 baseline is
+> the 8-epoch checkpoint (validation 0.8441, held-out test 0.8342); BALM has not
+> been rerun on it, so the numbers here must not be compared with that test result.
+> See [`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md).
 
 Code: [`src/cap6411_atm/merging/boundary_aware.py`](../src/cap6411_atm/merging/boundary_aware.py) ·
 tests: [`tests/test_boundary_aware_merging.py`](../tests/test_boundary_aware_merging.py) ·
@@ -70,7 +77,8 @@ boundary-level evaluation on 3D MRI.
 ## Setup
 
 - Model: frozen DINOv3 ViT-B/16 (checkpoint `73cec8be`) + Workstream 1 adapter/decoder
-  exported from the 8-epoch run's `best.pt` (epoch index 5, i.e. 6 completed epochs;
+  exported from an intermediate `best.pt` of the 8-epoch run (epoch index 5, i.e. 6
+  completed epochs, saved before epochs 7–8 finished; not the final 8-epoch checkpoint;
   artifact SHA-256 `1b6703b4…`, source checkpoint `a11115dd…`); 240×240 slices;
   threshold 0.5. That checkpoint was selected on validation Dice, the same split
   evaluated here (see [Limitations](#limitations)).
@@ -206,8 +214,8 @@ WT HD95 median 7.1 mm (fine-tuned BALM 64: 6.4 mm), and it detects 78% of ET les
 (27.9 ms; plain 160 px 27.8 ms).
 
 Fine-tuning raises every setting, but the full-model control (+0.014) shows most of the
-gain comes from the Workstream 1 decoder not being converged (the 8-epoch run was still
-improving), not from adapting to merging. Adaptation shows only at small budgets: the gap
+gain comes from the Workstream 1 decoder not being converged after 6 epochs (the run
+improved further, to 0.8441, by epoch 8), not from adapting to merging. Adaptation shows only at small budgets: the gap
 to the equally fine-tuned full model shrinks at 36 tokens (−0.064 → −0.041) and 49 tokens
 (−0.019 → −0.013), not at 64 or 100.
 
@@ -238,7 +246,7 @@ stays private (not committed).
 - **Checkpoint selection.** The Workstream 1 checkpoint was selected by validation Dice
   on the split evaluated here, and BALM's design (head mask, dropped edge term) was fixed
   on validation results of the epoch-2 checkpoint. This affects all methods equally;
-  the test split is untouched. The prior must be retrained (~1 min) for another adapter.
+  BALM never evaluated the test split. The prior must be retrained (~1 min) for another adapter.
 - **Not retrained.** No method is fine-tuned in the main comparison. Decoder fine-tuning
   at 160 px is checked as a control ([Stretch goals](#stretch-goals)): it improves lower
   resolution by 0.050 but BALM still leads by 0.07–0.08 Dice. Fine-tuning the adapter or

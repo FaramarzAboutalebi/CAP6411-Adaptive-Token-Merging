@@ -195,5 +195,5 @@ The opt-in blockwise path reduces the sequence length for later transformer
 blocks, unlike post-encoder merging. However, token-count reduction alone does
 not prove an end-to-end speedup; measure warm-up-adjusted latency, peak GPU
 memory, and segmentation quality on the same hardware and data protocol before
-making efficiency claims. The 188-patient test split remains isolated and
-unevaluated.
+making efficiency claims. Token merging was never evaluated on the 188-patient
+test split; only the final Workstream 1 baseline was, once.
