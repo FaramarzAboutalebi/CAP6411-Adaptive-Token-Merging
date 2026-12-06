@@ -16,8 +16,10 @@ results are in [`EVALUATION.md`](EVALUATION.md).
 | A6 | Merge design: where to merge, boundary protection, reconstruction | Waiting on Workstream 2 |
 
 All BALM and Workstream 4 results in this runbook are on the **validation split
-(187 patients)** and use the intermediate Epoch 6 checkpoint. BALM and
-Workstream 4 have not been evaluated on the held-out test split. Separately,
+(187 patients)** and use the intermediate Epoch 6 checkpoint. The core BALM
+comparison was also repeated on the final Epoch 8 adapter/decoder as a
+validation-only sensitivity check ([`BALM.md`](BALM.md#sensitivity-to-the-final-checkpoint-epoch-8)).
+BALM and Workstream 4 have not been evaluated on the held-out test split. Separately,
 Workstream 1 completed its one-time evaluation of the final Epoch 8 baseline on
 the 188-patient held-out split; see
 [`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md).
