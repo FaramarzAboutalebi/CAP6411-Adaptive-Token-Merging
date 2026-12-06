@@ -15,8 +15,12 @@ results are in [`EVALUATION.md`](EVALUATION.md).
 | A5 | Adaptive merging vs lower resolution at the same measured latency | Waiting on Workstreams 2 and 3 |
 | A6 | Merge design: where to merge, boundary protection, reconstruction | Waiting on Workstream 2 |
 
-All results are on the **validation split (187 patients)**. The 188-patient
-test split is never touched; the code refuses it (see "Guardrails" below).
+All BALM and Workstream 4 results in this runbook are on the **validation split
+(187 patients)** and use the intermediate Epoch 6 checkpoint. BALM and
+Workstream 4 have not been evaluated on the held-out test split. Separately,
+Workstream 1 completed its one-time evaluation of the final Epoch 8 baseline on
+the 188-patient held-out split; see
+[`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md).
 
 ## 1. What you need
 
@@ -176,7 +180,7 @@ fp16 autocast and is expected.
 
 | Situation | What happens |
 |---|---|
-| The test split is requested | `PermissionError` unless `allow_test=True` (final run only) |
+| The test split is requested through the WS4 pipeline | `PermissionError` unless `allow_test=True`; no BALM or WS4 test run is authorized or reported here |
 | The split is missing, unknown, or disagrees between dataset, wrapper and batches | `ValueError` |
 | A patient doesn't have all 155 axial slices, or a listed patient is never evaluated | `RuntimeError` ("incomplete volume" / "evaluated patients differ") |
 | Old results were made with other weights, data, manifest, rules or patients | `RuntimeError` ("stale results"); rerun with `overwrite=True` or a new `--out` |
@@ -256,4 +260,6 @@ comparisons are paired per patient. Expect about 10–25 min per variant.
 - Keep `per_patient.csv`, `*_PRIVATE.csv` and figure `09` (MRI) in private
   storage.
 - Never commit weights, the dataset, the manifest or patient IDs.
-- Run the test split once, at the very end, with the protocol fixed.
+- Keep BALM and Workstream 4 on validation. The separate one-time Epoch 8
+  Workstream 1 held-out evaluation is already complete; do not rerun or
+  reinterpret it as a BALM/WS4 result.

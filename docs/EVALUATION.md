@@ -195,8 +195,10 @@ takes the per-sample, row-major `[225]` original-to-merged assignment from
   split must be known and consistent: it is read from the dataset (and every
   wrapper around it), optionally declared with `split=...`, and checked
   against the `split` field of every batch. A missing, unknown or conflicting
-  split is an error. Run the test split once, at the end, with the protocol
-  fixed.
+  split is an error. BALM and Workstream 4 remain validation-only. The separate
+  one-time held-out evaluation of the final Workstream 1 Epoch 8 baseline is
+  already complete and must not be rerun or attributed to these methods; see
+  [`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md).
 - **Complete volumes.** Each patient's slices must be contiguous (a
   non-shuffled `PatientLocalBatchSampler`) and must be exactly slices
   `0 … 154` (`expected_depth`, read from the dataset's `axial_depth`). Every
