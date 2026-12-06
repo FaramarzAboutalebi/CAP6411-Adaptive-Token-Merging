@@ -98,6 +98,7 @@ metrics. The test result must be labeled separately from validation results.
 
 This test result belongs to the final Epoch 8 full model only. The BALM and
 Workstream 4 results were measured with the earlier Epoch 6 checkpoint
-(validation Macro Dice 0.8352) on the validation split and have not been rerun
-on Epoch 8, so they must not be reported beside this test result as if they
-shared a checkpoint. See `WORKSTREAM1_ARTIFACTS.md` for the checkpoint table.
+(validation Macro Dice 0.8352) on the validation split. Their validation-only
+sensitivity check on Epoch 8 (`BALM.md`) also never touched the test split. No
+merging result may be reported beside this test result as if it had been
+measured on the test split. See `WORKSTREAM1_ARTIFACTS.md` for the checkpoint table.

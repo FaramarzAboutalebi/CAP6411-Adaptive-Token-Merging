@@ -235,14 +235,15 @@ authorized team members and is the checkpoint used for the held-out evaluation.
 
 | Results | Checkpoint | Validation Macro Dice |
 |---|---|---:|
-| Workstream 1 final baseline and held-out test | Epoch 8 (8 completed epochs) | 0.844064 |
-| Current BALM and Workstream 4 results | Epoch 6 (epoch index 5, an intermediate `best.pt` of the same run) | 0.835182 |
+| Workstream 1 final baseline and held-out test; BALM sensitivity check (validation only) | Epoch 8 (8 completed epochs) | 0.844064 |
+| Main BALM and Workstream 4 results | Epoch 6 (epoch index 5, an intermediate `best.pt` of the same run) | 0.835182 |
 | Original WS2/WS3 integration; earlier BALM/WS4 results (superseded) | Epoch 2 | 0.819176 |
 
 The Epoch 6 checkpoint was the only trained checkpoint available to the
-BALM/WS4 workstream when those experiments were run. Their metrics must remain
-labeled with the checkpoint they used unless the experiments are rerun on
-Epoch 8.
+BALM/WS4 workstream when those experiments were run. Their metrics remain
+labeled as Epoch 6 results. The core BALM comparison was repeated on the Epoch 8
+adapter/decoder export as a validation-only sensitivity check (`docs/BALM.md`);
+it confirms the Epoch 6 conclusions and does not touch the test split.
 
 Trained checkpoints are not distributed through GitHub. The recommended team
 artifact is the sanitized adapter/decoder-only export documented in

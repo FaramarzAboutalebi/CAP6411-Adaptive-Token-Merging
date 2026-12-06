@@ -38,14 +38,17 @@ Dice of **0.8788256492784942 WT**, **0.8833396650141636 TC**, and
 TC 0.854868, ET 0.771657; see
 [`docs/WORKSTREAM1_HELDOUT_EVALUATION.md`](docs/WORKSTREAM1_HELDOUT_EVALUATION.md)).
 Adaptive token merging is complete: **BALM** (boundary-aware local merging,
-[`docs/BALM.md`](docs/BALM.md)) keeps the full model's validation Macro Dice
+[`docs/BALM.md`](docs/BALM.md)) matches the full model's validation Macro Dice to within 0.001
 (0.8347 vs 0.8346) with 100 of 225 encoder tokens at 1.45× measured
 speed, and beats lowering the input resolution at every matched latency from 24 ms
 (+0.075 to +0.13 Dice, p < 1e-4, 187 patients) while keeping tumor-boundary errors at
 the full model's level. **The BALM and Workstream 4 results use the 6-epoch
 checkpoint, not the final 8-epoch one** (see
 [Checkpoint provenance](#checkpoint-provenance)); they are validation results and
-must not be compared with the 8-epoch test result.
+must not be compared with the 8-epoch test result. A validation-only repeat of the
+core comparison on the 8-epoch checkpoint confirms the conclusions (BALM ahead by
++0.075 to +0.118 Dice at every matched latency from 24 ms;
+[sensitivity check](docs/BALM.md#sensitivity-to-the-final-checkpoint-epoch-8)).
 
 ### Checkpoint provenance
 
@@ -56,12 +59,15 @@ appear in this repository. Every reported number belongs to exactly one of them.
 |---|---:|---|---|
 | 2 completed epochs | 0.819176 | `fca82cd0…` | original WS2/WS3 integration and the earlier BALM/WS4 results (superseded) |
 | 6 completed epochs (`best.pt`, epoch index 5) | 0.835182 | `a11115dd…` | all current BALM and WS4 results ([`docs/BALM.md`](docs/BALM.md), [`docs/EVALUATION.md`](docs/EVALUATION.md)) |
-| 8 completed epochs (final WS1 baseline) | 0.844064 | `f229f2bb…` (`best.pt`, unavailable); `fab5c152…` (`last.pt`, same final epoch) | Workstream 1 final validation and the held-out test result only |
+| 8 completed epochs (final WS1 baseline) | 0.844064 | `f229f2bb…` (`best.pt`, unavailable); `fab5c152…` (`last.pt`, same final epoch) | Workstream 1 final validation and the held-out test result; BALM validation-only sensitivity check ([`docs/BALM.md`](docs/BALM.md#sensitivity-to-the-final-checkpoint-epoch-8)) |
 
 The 6-epoch checkpoint was the only trained checkpoint shared with the BALM/WS4
 workstream when those experiments were run; the 8-epoch checkpoint was not
-available to it. The BALM and WS4 results have therefore **not** been rerun on
-the final 8-epoch baseline. All three checkpoints were selected on the
+available to it. The main BALM and WS4 results therefore use the 6-epoch
+checkpoint. Once the 8-epoch adapter/decoder export became available, the core
+BALM comparison (full model, BALM budgets, lower resolution, prior and head-mask
+ablations) was repeated on it as a validation-only sensitivity check; the WS4
+uniform/global baselines and the fine-tuning extensions were not repeated. All three checkpoints were selected on the
 187-patient validation split, so their validation scores are slightly
 optimistic; only the 8-epoch checkpoint has been evaluated on the test split.
 

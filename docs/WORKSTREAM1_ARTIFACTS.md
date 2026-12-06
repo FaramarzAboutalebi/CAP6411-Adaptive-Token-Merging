@@ -5,14 +5,17 @@ in use. Each reported result belongs to exactly one of them:
 
 | Checkpoint | Validation Macro Dice | Used for |
 |---|---:|---|
-| 8 completed epochs (final WS1 baseline) | 0.844064 | Workstream 1 final validation and the one-time held-out test evaluation |
+| 8 completed epochs (final WS1 baseline) | 0.844064 | Workstream 1 final validation, the one-time held-out test evaluation, and the BALM validation-only sensitivity check |
 | 6 completed epochs (epoch index 5) | 0.835182 | all current BALM and Workstream 4 results |
 | 2 completed epochs | 0.819176 | original WS2/WS3 integration and the superseded earlier BALM/WS4 results |
 
 The 6-epoch checkpoint was the only trained checkpoint available to the
-BALM/WS4 workstream when those experiments were run. BALM and WS4 have **not**
-been rerun on the final 8-epoch checkpoint, so their numbers must not be
-reported as 8-epoch results or placed beside the 8-epoch test result.
+BALM/WS4 workstream when those experiments were run, so the main BALM and WS4
+numbers are 6-epoch results. The core BALM comparison was later repeated on the
+8-epoch adapter/decoder export as a validation-only sensitivity check
+([`BALM.md`](BALM.md#sensitivity-to-the-final-checkpoint-epoch-8)). No BALM or
+WS4 result has been computed on the test split, and none may be placed beside
+the 8-epoch test result.
 
 ## Final Epoch 8 checkpoint (Workstream 1 baseline)
 
@@ -32,8 +35,20 @@ the recovered `last.pt` from the same final epoch (SHA-256
 stored best validation Macro Dice equals the epoch-8 value. It gave test Macro
 Dice 0.834162 (WT 0.875960, TC 0.854868, ET 0.771657) on the 188 held-out
 patients. The full checkpoint is available only to authorized team members and
-is not committed or publicly linked. No Epoch 8 adapter/decoder artifact has
-been exported for downstream use.
+is not committed or publicly linked.
+
+An inference-only adapter/decoder export of this checkpoint was made from
+`last.pt` (epoch index 7) and is kept in restricted team storage:
+
+```text
+File:    dinov3_vitb16_brats_epoch8_adapter_decoder.pt
+SHA-256: 7da6450d4d10d0dad2ae3f129be557e8dc7d968cce5f96ee72a853ef8e9dde27
+Source full-checkpoint SHA-256 (last.pt):
+         fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec
+```
+
+It reproduces the recorded validation Macro Dice (0.8441) and is used only for
+the BALM validation-only sensitivity check.
 
 ## Epoch 6 artifact (BALM and Workstream 4 results)
 

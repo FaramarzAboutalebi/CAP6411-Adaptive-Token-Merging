@@ -7,7 +7,7 @@ boundaries and thin structures. Stretch: light fine-tuning to recover accuracy;
 temporal token reuse.
 
 **Result (187 validation patients, all slices, measured on one GPU, Workstream 1
-checkpoint after 6 epochs, not the final 8-epoch baseline):** BALM keeps the full model's Macro Dice (0.8347 vs 0.8346)
+checkpoint after 6 epochs, not the final 8-epoch baseline):** BALM matches the full model's Macro Dice to within 0.001 (0.8347 vs 0.8346)
 with **100 of 225 tokens at 1.45× the speed**, and loses 0.006 at 1.63×. At every
 matched latency from 24 ms upward it beats lowering the resolution by 0.075–0.13 Dice,
 for 146–186 of 187 patients per tumor region (Holm-adjusted Wilcoxon p < 1e-4). Errors
@@ -17,8 +17,10 @@ resolution raises them to 18–21%. BALM was never evaluated on the test split.
 > **Checkpoint note.** All results here use the intermediate 6-epoch Workstream 1
 > checkpoint (validation Macro Dice 0.8352), the only trained checkpoint available
 > to this workstream when the experiments ran. The final Workstream 1 baseline is
-> the 8-epoch checkpoint (validation 0.8441, held-out test 0.8342); BALM has not
-> been rerun on it, so the numbers here must not be compared with that test result.
+> the 8-epoch checkpoint (validation 0.8441, held-out test 0.8342). The core comparison
+> was repeated on the 8-epoch checkpoint as a validation-only sensitivity check, and its
+> conclusions hold ([Sensitivity to the final checkpoint](#sensitivity-to-the-final-checkpoint-epoch-8)).
+> Neither campaign may be compared with the 8-epoch test result.
 > See [`WORKSTREAM1_ARTIFACTS.md`](WORKSTREAM1_ARTIFACTS.md).
 
 Code: [`src/cap6411_atm/merging/boundary_aware.py`](../src/cap6411_atm/merging/boundary_aware.py) ·
@@ -31,7 +33,7 @@ scripts: `scripts/balm_*.py`, `scripts/ws4_run_merging.py`.
 |---|---|---|
 | Spatially adaptive merge/unmerge in a ViT dense model | Done | BALM inside frozen DINOv3 ViT-B/16; tokens are reconstructed to the full 15×15 grid for the decoder ([Method](#method)) |
 | Allocates tokens by content | Done | Learned tumor prior + local similarity decide *where* the fixed budget is spent ([merge maps](#visual-check), ablation: removing the prior costs 0.043 Dice) |
-| Beats lower input resolution at equal measured latency | Done | [Matched latency](#matched-latency): +0.075 to +0.13 Dice at every overlapping latency from 24 ms, p < 1e-4 |
+| Beats lower input resolution at equal measured latency | Done | [Matched latency](#matched-latency): +0.075 to +0.13 Dice at every overlapping latency from 24 ms, p < 1e-4; holds on the final 8-epoch checkpoint (+0.075 to +0.118, [sensitivity check](#sensitivity-to-the-final-checkpoint-epoch-8)) |
 | Error analysis at boundaries | Done | [Boundaries](#boundaries-and-thin-structures): boundary-token error, surface Dice, HD95 |
 | Error analysis at thin structures | Done | ET (thin enhancing rim) Dice/HD95, ET lesion detection by size |
 | Stretch: light fine-tuning to recover accuracy | Done, with two controls | [Fine-tuning](#stretch-goals): decoder-only, 4 minutes; most of the gain also appears without merging, and lower resolution fine-tuned the same way still loses by 0.07–0.08 Dice |
@@ -224,6 +226,64 @@ to the equally fine-tuned full model shrinks at 36 tokens (−0.064 → −0.041
 At 49 tokens: Dice 0.8145 vs 0.8161, latency 25.2 vs 25.6 ms (−1.4%); at 36 tokens 0.7663 vs
 0.7704. Planning is cheap relative to the encoder, so the saving is small.
 
+### Sensitivity to the final checkpoint (epoch 8)
+
+The campaign above uses the 6-epoch checkpoint. To check that its conclusions do not
+depend on that choice, the core comparison was repeated on all 187 validation patients
+with the adapter/decoder exported from the final 8-epoch checkpoint
+(`dinov3_vitb16_brats_epoch8_adapter_decoder.pt`, SHA-256 `7da6450d…`, from `last.pt`
+`fab5c152…`). The prior was retrained for this adapter (held-out AUC 0.987; 6-epoch:
+0.988); everything else is unchanged. Latency is taken from the main campaign, because the
+architecture and token counts are identical and the weights do not affect compute. The
+full model reproduces the recorded validation Macro Dice of the checkpoint (0.8441 raw,
+0.8439 after the A1 rule). Only the validation split was used.
+
+| Macro Dice | ms (batch 32) | 6-epoch | 8-epoch |
+|---|---:|---:|---:|
+| Full model (225) | 43.8 | 0.8346 | 0.8439 |
+| BALM 100 | 30.3 | 0.8347 | 0.8435 |
+| BALM 64 | 26.9 | 0.8289 | 0.8390 |
+| BALM 49 | 25.6 | 0.8161 | 0.8280 |
+| BALM 36 | 24.4 | 0.7704 | 0.7891 |
+| BALM 25 | 23.5 | 0.6317 | 0.6740 |
+| Lower resolution 208 / 192 / 176 px | 36.3 / 32.0 / 29.9 | 0.7596 / 0.7514 / 0.7285 | 0.7686 / 0.7605 / 0.7384 |
+| Lower resolution 160 / 144 / 128 / 112 px | 27.8 / 25.7 / 24.1 / 23.8 | 0.7106 / 0.6856 / 0.6565 / 0.5923 | 0.7279 / 0.7096 / 0.6904 / 0.6431 |
+
+| Matched pair (BALM − lower resolution) | 6-epoch | 8-epoch | 8-epoch patients better (WT / TC / ET) |
+|---|---:|---:|---|
+| BALM 25 vs 112 px | +0.039 | +0.031 | 83 / 136 / 156 (WT worse, p = 0.012) |
+| BALM 36 vs 128 px | +0.114 | +0.099 | 129 / 166 / 175 |
+| BALM 49 vs 144 px | +0.131 | +0.118 | 180 / 179 / 178 |
+| BALM 64 vs 160 px | +0.118 | +0.111 | 185 / 178 / 179 |
+| BALM 100 vs 176 px | +0.106 | +0.105 | 185 / 180 / 176 |
+| BALM 100 vs 192 px | +0.083 | +0.083 | 186 / 177 / 178 |
+| BALM 100 vs 208 px | +0.075 | +0.075 | 186 / 180 / 178 |
+
+(In the 6-epoch campaign the 192 and 208 px settings were paired with BALM 121, which has
+the same Dice as BALM 100 at that checkpoint.)
+
+- **Main claim holds.** From 24 ms upward BALM exceeds lower resolution by 0.075–0.118
+  Dice; lower resolution gains slightly more from the better checkpoint, so the margins
+  shrink by at most 0.015. At the lowest budget (23.5 ms) WT Dice now favours lower
+  resolution (−0.025, p = 0.012) while TC and ET still favour BALM by 0.15 and 0.20.
+- **BALM 100 vs full model.** 6-epoch: +0.0001; 8-epoch: −0.0004, small but consistent
+  (WT lower for 132 of 187 patients, p = 1e-8). The accurate statement for both
+  checkpoints is that BALM 100 stays within 0.001 of the full model.
+- **Ablations.** Removing the prior at 49 tokens costs 0.044 (6-epoch: 0.043). Removing
+  the head mask gains 0.005 (6-epoch: 0.006; p < 1e-5 in every region), so the mask is
+  harmful at both checkpoints.
+- **Boundaries.** WT boundary-token error: full model 10.5%, BALM 100 10.6%, BALM 64
+  11.0%, lower resolution 16.5–18.7%.
+- **WT HD95.** Mean / median (mm): full model 12.3 / 4.9, BALM 100 12.4 / 5.0, 176 px
+  12.6 / 7.5, 160 px 13.8 / 7.9. The mean-HD95 disadvantage of the 6-epoch campaign
+  (17.6 vs 11.8 mm at the 100-token pairing) largely disappears: per-pair mean
+  differences lie between −0.9 and +1.6 mm, and BALM has the lower WT HD95 for 138–148
+  of 187 patients at every pairing from 144 px (Holm p < 0.01). The full model's own
+  mean fell from 16.6 to 12.3 mm, so the outliers came mainly from the less-trained
+  checkpoint, which BALM inherits rather than causes.
+
+Aggregate numbers: [`results/balm/epoch8_sensitivity.csv`](results/balm/epoch8_sensitivity.csv).
+
 ### Visual check
 
 `scripts/balm_merge_maps.py` draws, for three validation cases, the learned prior, BALM's
@@ -232,14 +292,16 @@ stays private (not committed).
 
 ## Limitations
 
-- **WT HD95 outliers.** BALM keeps the full model's isolated false-positive components
+- **WT HD95 outliers (checkpoint-dependent).** With the 6-epoch checkpoint BALM keeps the full model's isolated false-positive components
   (2.3 per patient at 100 tokens, 2.8 at 64; full model 2.3), which lower resolution
   blurs away (0.1). The median WT HD95 is at the full model's level and lower than lower
   resolution's (6.6 vs 7.8 mm at the 100-token pairing), but the mean is higher (17.6 vs
   11.8 mm) because of a minority of patients with a distant false positive. Per patient
   BALM's WT HD95 is lower for 104–120 of 187 patients at the 144–208 px pairings; the
   mean difference favours lower resolution, significant only at 144 px (p = 0.013) and
-  208 px (p = 0.049).
+  208 px (p = 0.049). With the 8-epoch checkpoint the gap largely disappears (mean WT
+  HD95 12.4 mm for BALM 100 vs 12.6 mm at 176 px; mean differences −0.9 to +1.6 mm
+  across pairings).
 - **Batch sizes 1 and 8** give no meaningful or reproducible speed-up for any method
   (per-call overhead).
 - **Fixed decoder cost** (~35% of time) caps the end-to-end speed-up.
