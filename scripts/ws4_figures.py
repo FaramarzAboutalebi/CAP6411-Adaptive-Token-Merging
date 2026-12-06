@@ -89,7 +89,7 @@ for i, r in enumerate(REG):
                  fontweight="bold")
 finish(fig, "01_baseline_overview", "Baseline segmentation quality per patient",
        f"Frozen DINOv3 ViT-B/16, BraTS 2023 GLI validation (n = {N} patients). Global (pooled) Macro Dice "
-       f"{gd.loc['baseline', 'macro']:.4f} reproduces Workstream 1 (0.8192). HD95 shown where both masks are non-empty.")
+       f"{gd.loc['baseline', 'macro']:.4f} reproduces Workstream 1's recorded validation Dice. HD95 shown where both masks are non-empty.")
 
 # ---------- 2. Where errors happen: distance bands ----------
 bands = ["band_0_2mm", "band_2_4mm", "band_4_8mm", "band_ge8mm"]

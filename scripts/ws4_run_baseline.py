@@ -28,9 +28,6 @@ from cap6411_atm.models import (
     BraTSDINOv3Segmenter, DINOv3SegmentationConfig, build_pretrained_brats_dinov3, load_adapter_decoder_artifact,
 )
 
-WORKSTREAM1_MACRO_DICE = 0.819176
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_data_args(parser)
@@ -81,8 +78,10 @@ def main() -> None:
     print(table.round(4).to_string())
     if not args.dry_run and patients is None:
         reproduced = float(table.loc["baseline", "macro"])
-        print(f"reproduced global macro Dice {reproduced:.6f} vs Workstream 1 {WORKSTREAM1_MACRO_DICE}")
-        if abs(reproduced - WORKSTREAM1_MACRO_DICE) >= 2e-3:
+        # Workstream 1 records the validation Dice of the exported checkpoint in the artifact itself.
+        expected = float(meta["validation"]["macro_dice"])
+        print(f"reproduced global macro Dice {reproduced:.6f} vs Workstream 1 {expected:.6f}")
+        if abs(reproduced - expected) >= 2e-3:
             raise SystemExit("evaluation does not reproduce the Workstream 1 number")
 
 

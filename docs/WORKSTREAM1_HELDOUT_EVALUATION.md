@@ -93,3 +93,11 @@ final_test_epoch8_aggregate/aggregate_test_metrics.json
 Keep that directory private until the aggregate result has been reviewed. Do
 not run alternative thresholds or select a new checkpoint after seeing the test
 metrics. The test result must be labeled separately from validation results.
+
+## Scope of this result
+
+This test result belongs to the final Epoch 8 full model only. The BALM and
+Workstream 4 results were measured with the earlier Epoch 6 checkpoint
+(validation Macro Dice 0.8352) on the validation split and have not been rerun
+on Epoch 8, so they must not be reported beside this test result as if they
+shared a checkpoint. See `WORKSTREAM1_ARTIFACTS.md` for the checkpoint table.
