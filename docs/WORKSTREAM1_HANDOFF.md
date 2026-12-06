@@ -9,9 +9,11 @@ checkpointing, and validation-metric interfaces are implemented in this
 repository. Two pilot experiments and eight full-cohort epochs have been
 completed in Google Colab; their validation results are recorded below.
 
-This is a **validation handoff**, not an independent-test result. Validation
-was used for checkpoint selection, and the isolated test split has not been
-evaluated.
+This is primarily a **validation handoff**. Validation was used for checkpoint
+selection. The final Epoch 8 checkpoint was afterwards evaluated once on the
+188-patient held-out test split (Macro Dice 0.834162); see
+`docs/WORKSTREAM1_HELDOUT_EVALUATION.md`. No other checkpoint has been
+evaluated on the test split.
 
 ## 1. Dataset and target contract
 
@@ -209,8 +211,7 @@ total target to eight without rewriting the original configuration.
 | Macro Dice | 0.79412342 | 0.81917567 |
 
 These are global thresholded **validation** Dice values from the repository's
-`StreamingDice` implementation. They are not test results. The 188-patient test
-split remains isolated and unevaluated.
+`StreamingDice` implementation. They are not test results.
 
 The table above is preserved as the historical Epoch 1–2 record. The final
 eight-epoch Workstream 1 baseline reached:
@@ -225,14 +226,24 @@ eight-epoch Workstream 1 baseline reached:
 The finalized notebook records the final `best.pt` SHA-256 as
 `f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60`.
 This is a recorded Colab verification output; GitHub does not contain the
-checkpoint and cannot independently re-hash it. The final checkpoint remains
-available to authorized team members through the restricted team Google Drive
-folder.
+checkpoint and cannot independently re-hash it. That byte-identical file is
+unavailable; the recovered `last.pt` of the same final epoch (SHA-256
+`fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec`) is held by
+authorized team members and is the checkpoint used for the held-out evaluation.
 
-**Checkpoint boundary:** WS2, WS3, WS4, and BALM experiments used the earlier
-Epoch 2 adapter/decoder artifact documented below. They were not run with the
-Epoch 8 checkpoint. Their published metrics must remain labeled as Epoch 2
-results unless those experiments are rerun.
+**Checkpoint boundary:** No downstream experiment used the Epoch 8 checkpoint.
+
+| Results | Checkpoint | Validation Macro Dice |
+|---|---|---:|
+| Workstream 1 final baseline and held-out test; BALM sensitivity check (validation only) | Epoch 8 (8 completed epochs) | 0.844064 |
+| Main BALM and Workstream 4 results | Epoch 6 (epoch index 5, an intermediate `best.pt` of the same run) | 0.835182 |
+| Original WS2/WS3 integration; earlier BALM/WS4 results (superseded) | Epoch 2 | 0.819176 |
+
+The Epoch 6 checkpoint was the only trained checkpoint available to the
+BALM/WS4 workstream when those experiments were run. Their metrics remain
+labeled as Epoch 6 results. The core BALM comparison was repeated on the Epoch 8
+adapter/decoder export as a validation-only sensitivity check (`docs/BALM.md`);
+it confirms the Epoch 6 conclusions and does not touch the test split.
 
 Trained checkpoints are not distributed through GitHub. The recommended team
 artifact is the sanitized adapter/decoder-only export documented in
@@ -366,9 +377,9 @@ private checkpoint.
 
 Token merging and reconstruction are now implemented and integrated with the
 frozen DINOv3 encoder; see `docs/TOKEN_MERGING_INTEGRATION.md` and
-`docs/BALM.md`. Those downstream experiments use the Epoch 2 Workstream 1
-artifact. This handoff does not transfer their measurements to the final Epoch
-8 baseline.
+`docs/BALM.md`. The original integration used the Epoch 2 Workstream 1
+artifact, and the current BALM results use the Epoch 6 artifact. This handoff
+does not transfer their measurements to the final Epoch 8 baseline.
 
 The baseline deliberately exposes two model boundaries:
 
@@ -417,10 +428,10 @@ supported configurations and verification boundary.
   comparisons.
 - The fair comparison reused the same eight validation patients; it is not an
   independent evaluation.
-- The isolated 188-patient test split has not been evaluated and must remain
-  untouched until the final model and evaluation protocol are fixed.
-- The results do not establish independent-test or external-dataset
-  generalization.
+- The 188-patient test split was evaluated once, with the final Epoch 8
+  checkpoint and a frozen protocol. It must not be used for further model or
+  threshold selection.
+- One held-out split does not establish external-dataset generalization.
 - The repository's `StreamingDice` implementation computes global thresholded
   Dice, not patient-averaged Dice. The pilot table should retain its supplied
   provenance unless it is recomputed from the saved checkpoints with the
@@ -429,9 +440,11 @@ supported configurations and verification boundary.
 - Independent WT/TC/ET heads do not guarantee nested predictions.
 - Patch-16 features may limit small-lesion and boundary accuracy, especially ET.
 - Adaptive token-merging results are documented separately and were measured
-  with the Epoch 2 artifact, not this final Epoch 8 baseline.
+  with the Epoch 6 artifact (earlier with Epoch 2), not this final Epoch 8
+  baseline.
 
 Any presentation or report must label the pilot comparison as a
-**same-eight-patient validation comparison** and the full-cohort table as
-**187-patient validation results**, with the Epoch 2 and Epoch 8 checkpoints
-identified explicitly. Neither is a final test-qualified result.
+**same-eight-patient validation comparison** and the full-cohort tables as
+**187-patient validation results**, with the Epoch 2, Epoch 6 and Epoch 8
+checkpoints identified explicitly. Only the Epoch 8 held-out result is a
+test result.

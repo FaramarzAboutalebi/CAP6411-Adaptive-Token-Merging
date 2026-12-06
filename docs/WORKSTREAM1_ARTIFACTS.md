@@ -1,12 +1,93 @@
 # Workstream 1 model artifacts
 
-## Recommended artifact
+Three checkpoints of the same full-cohort run (seed 42, 876/187/188 split) are
+in use. Each reported result belongs to exactly one of them:
 
-This section describes the historical **Epoch 2** artifact used by WS2, WS3,
-WS4, and BALM. It is not the final eight-epoch Workstream 1 checkpoint.
+| Checkpoint | Validation Macro Dice | Used for |
+|---|---:|---|
+| 8 completed epochs (final WS1 baseline) | 0.844064 | Workstream 1 final validation, the one-time held-out test evaluation, and the BALM validation-only sensitivity check |
+| 6 completed epochs (epoch index 5) | 0.835182 | all current BALM and Workstream 4 results |
+| 2 completed epochs | 0.819176 | original WS2/WS3 integration and the superseded earlier BALM/WS4 results |
 
-Use `dinov3_vitb16_brats_epoch2_adapter_decoder.pt` for teammate integration.
-It is an inference-only export from the best checkpoint after two full-cohort
+The 6-epoch checkpoint was the only trained checkpoint available to the
+BALM/WS4 workstream when those experiments were run, so the main BALM and WS4
+numbers are 6-epoch results. The core BALM comparison was later repeated on the
+8-epoch adapter/decoder export as a validation-only sensitivity check
+([`BALM.md`](BALM.md#sensitivity-to-the-final-checkpoint-epoch-8)). No BALM or
+WS4 result has been computed on the test split, and none may be placed beside
+the 8-epoch test result.
+
+## Final Epoch 8 checkpoint (Workstream 1 baseline)
+
+The final Workstream 1 baseline completed eight full-cohort epochs and recorded
+validation Dice of WT `0.8788256492784942`, TC `0.8833396650141636`, ET
+`0.7700261015796215`, and Macro `0.8440638052907596`. The finalized notebook
+records this SHA-256 for the final `best.pt` checkpoint:
+
+```text
+f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60
+```
+
+That byte-identical `best.pt` is unavailable. The held-out evaluation
+([`WORKSTREAM1_HELDOUT_EVALUATION.md`](WORKSTREAM1_HELDOUT_EVALUATION.md)) uses
+the recovered `last.pt` from the same final epoch (SHA-256
+`fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec`), whose
+stored best validation Macro Dice equals the epoch-8 value. It gave test Macro
+Dice 0.834162 (WT 0.875960, TC 0.854868, ET 0.771657) on the 188 held-out
+patients. The full checkpoint is available only to authorized team members and
+is not committed or publicly linked.
+
+An inference-only adapter/decoder export of this checkpoint was made from
+`last.pt` (epoch index 7) and is kept in restricted team storage:
+
+```text
+File:    dinov3_vitb16_brats_epoch8_adapter_decoder.pt
+SHA-256: 7da6450d4d10d0dad2ae3f129be557e8dc7d968cce5f96ee72a853ef8e9dde27
+Source full-checkpoint SHA-256 (last.pt):
+         fab5c152a5e9adc7d53f020e413b8255e24ed50ed4636620316e59361dff7fec
+```
+
+It reproduces the recorded validation Macro Dice (0.8441) and is used only for
+the BALM validation-only sensitivity check.
+
+## Epoch 6 artifact (BALM and Workstream 4 results)
+
+The BALM results ([`BALM.md`](BALM.md)) and the Workstream 4 evaluation use an
+inference-only export of an intermediate `best.pt` of the same run, saved
+before epochs 7–8 had finished. It holds epoch index 5, i.e. 6 completed
+epochs, selected by validation Macro Dice. Export it with the same tool:
+
+```bash
+PYTHONPATH=src python -m cap6411_atm.models.artifacts best.pt dinov3_vitb16_brats_epoch5_adapter_decoder.pt
+```
+
+```text
+Size:    5,276,889 bytes
+SHA-256: 1b6703b44af5a95c23808addf187b3053c5a0f2aec2d8972d5ed8fd5398073b5
+Source full-checkpoint SHA-256 (best.pt, 358,742,443 bytes):
+         a11115dda9820f6e9d30b513e1f3119a1aa9bbf54757ca763a686369c0f91349
+```
+
+| Metric | Epoch 6 (index 5) validation Dice |
+|---|---:|
+| WT | 0.87901291 |
+| TC | 0.86481116 |
+| ET | 0.76172233 |
+| Macro | 0.83518213 |
+
+The Workstream 4 evaluation reproduces this Macro Dice exactly (0.8352 raw;
+0.8346 after the A1 clean-up rule). Because the checkpoint was selected on the
+validation split, its validation score is slightly optimistic. This checkpoint
+has not been evaluated on the test split.
+
+## Epoch 2 artifact (original integration, superseded results)
+
+This section describes the historical **Epoch 2** artifact used for the
+original WS2/WS3 integration and for the earlier BALM/WS4 results, which the
+Epoch 6 results above supersede. It is neither the final eight-epoch checkpoint
+nor the checkpoint behind the current BALM results.
+
+`dinov3_vitb16_brats_epoch2_adapter_decoder.pt` is an inference-only export from the best checkpoint after two full-cohort
 epochs. It contains 27 CPU tensors (the trained MRI adapter and segmentation
 decoder only) plus sanitized model and validation metadata.
 
@@ -32,24 +113,7 @@ The artifact records these full-validation results:
 | Macro | 0.81917567 |
 
 These are global voxel-count Dice values on the 187-patient validation split,
-not test results. The isolated test split remains unevaluated.
-
-## Final Epoch 8 checkpoint
-
-The final Workstream 1 baseline completed eight full-cohort epochs and recorded
-validation Dice of WT `0.8788256492784942`, TC `0.8833396650141636`, ET
-`0.7700261015796215`, and Macro `0.8440638052907596`. The finalized notebook
-records this SHA-256 for the final `best.pt` checkpoint:
-
-```text
-f229f2bbc7d9b953926d665bfa2b3876f869513ad445d8f573a8da2e21d42c60
-```
-
-The full checkpoint is available only to authorized team members through the
-restricted team Google Drive folder. It is not committed or publicly linked.
-No Epoch 8 adapter/decoder artifact is designated here as the downstream
-integration artifact. Existing WS2–WS4 and BALM results continue to refer to the
-Epoch 2 artifact above and must not be relabeled as Epoch 8 measurements.
+not test results. This checkpoint has not been evaluated on the test split.
 
 ## Access and licensing boundary
 
